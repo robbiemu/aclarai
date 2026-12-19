@@ -7,10 +7,10 @@ through content hashing and updating graph nodes accordingly.
 
 import logging
 import time
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Optional, Union
 
+from aclarai_neo4j.legacy import queries as graph_ops
 from aclarai_shared import load_config
 from aclarai_shared.graph.neo4j_manager import Neo4jGraphManager
 from aclarai_shared.vault import BlockParser
@@ -323,81 +323,17 @@ class VaultSyncJob:
         return stats
 
     def _get_block_from_graph(self, aclarai_id: str) -> Optional[Dict[str, Any]]:
-        """Get block properties from Neo4j graph by aclarai_id."""
-        cypher_query = """
-        MATCH (b:Block {id: $aclarai_id})
-        RETURN b.id as id, b.text as text, b.hash as hash,
-               b.version as version, b.last_updated as last_updated,
-               b.needs_reprocessing as needs_reprocessing
-        """
+        return graph_ops.get_block_from_graph(self.graph_manager, aclarai_id)
 
-        def _execute_get_block() -> Optional[Dict[str, Any]]:
-            with self.graph_manager.session() as session:
-                result = session.run(cypher_query, aclarai_id=aclarai_id)
-                record = result.single()
-                return dict(record) if record else None
-
-        return self.graph_manager._retry_with_backoff(_execute_get_block)
-
-    def _create_block_in_graph(self, block: Dict[str, Any], file_path: Path):
-        """Create a new block in the Neo4j graph."""
-        from datetime import timezone
-
-        current_time = datetime.now(timezone.utc).isoformat()
-        cypher_query = """
-        MERGE (b:Block {id: $aclarai_id})
-        ON CREATE SET
-            b.text = $text,
-            b.hash = $hash,
-            b.version = $version,
-            b.last_updated = datetime($last_updated),
-            b.needs_reprocessing = true,
-            b.source_file = $source_file
-        """
-
-        def _execute_create_block():
-            with self.graph_manager.session() as session:
-                session.run(
-                    cypher_query,
-                    aclarai_id=block["aclarai_id"],
-                    text=block["semantic_text"],
-                    hash=block["content_hash"],
-                    version=block["version"],
-                    last_updated=current_time,
-                    source_file=str(file_path),
-                )
-
-        self.graph_manager._retry_with_backoff(_execute_create_block)
+    def _create_block_in_graph(self, block: Dict[str, Any], file_path: Path) -> None:
+        graph_ops.create_block_in_graph(self.graph_manager, block, file_path)
 
     def _update_block_in_graph(
         self, block: Dict[str, Any], _existing_block: Dict[str, Any], file_path: Path
-    ):
-        """Update an existing block in the Neo4j graph."""
-        current_time = datetime.now(timezone.utc).isoformat()
-        new_version = block["version"]  # Use version from vault file
-        cypher_query = """
-        MATCH (b:Block {id: $aclarai_id})
-        SET b.text = $text,
-            b.hash = $hash,
-            b.version = $version,
-            b.last_updated = datetime($last_updated),
-            b.needs_reprocessing = true,
-            b.source_file = $source_file
-        """
-
-        def _execute_update_block():
-            with self.graph_manager.session() as session:
-                session.run(
-                    cypher_query,
-                    aclarai_id=block["aclarai_id"],
-                    text=block["semantic_text"],
-                    hash=block["content_hash"],
-                    version=new_version,
-                    last_updated=current_time,
-                    source_file=str(file_path),
-                )
-
-        self.graph_manager._retry_with_backoff(_execute_update_block)
+    ) -> None:
+        graph_ops.update_block_in_graph(
+            self.graph_manager, block, block["version"], file_path
+        )
 
     def _merge_stats(
         self,

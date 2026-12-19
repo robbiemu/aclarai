@@ -1,0 +1,7 @@
+services:
+  postgres: !reset null
+  aclarai-core:
+    depends_on:
+      postgres: !reset null
+volumes:
+  pg_data: !reset null

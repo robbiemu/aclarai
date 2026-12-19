@@ -9,12 +9,14 @@ import logging
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
 
+from aclarai_reasoning.embeddings import fill_candidate_embeddings
+from aclarai_reasoning.noun_phrases import candidate_id
 from llama_index.core import Document, Settings, VectorStoreIndex
 from llama_index.vector_stores.postgres import PGVectorStore
 from sqlalchemy import create_engine
 
 from ..config import aclaraiConfig
-from ..embedding import EmbeddingGenerator
+from ..embedding import EmbeddingGenerator, _pgvector
 from .models import NounPhraseCandidate
 
 logger = logging.getLogger(__name__)
@@ -113,26 +115,10 @@ class ConceptCandidatesVectorStore:
             },
         )
         try:
-            # Convert candidates to documents
+            fill_candidate_embeddings(
+                candidates, embed_batch=self.embedding_generator._embed_texts_batch
+            )
             documents = self._convert_candidates_to_documents(candidates)
-            # Generate embeddings for candidates that don't have them
-            texts_to_embed = []
-            indices_to_embed = []
-            for i, candidate in enumerate(candidates):
-                if candidate.embedding is None:
-                    texts_to_embed.append(candidate.normalized_text)
-                    indices_to_embed.append(i)
-                else:
-                    documents[i].embedding = candidate.embedding
-            # Batch generate embeddings if needed
-            if texts_to_embed:
-                logger.debug(
-                    f"Generating embeddings for {len(texts_to_embed)} candidates"
-                )
-                embeddings = self.embedding_generator._embed_texts_batch(texts_to_embed)
-                for idx, embedding in zip(indices_to_embed, embeddings, strict=False):
-                    candidates[idx].embedding = embedding
-                    documents[idx].embedding = embedding
             # Use batch insertion via LlamaIndex
             logger.debug("Performing batch insertion of documents")
             # Insert all documents at once using LlamaIndex's batch capability
@@ -175,48 +161,12 @@ class ConceptCandidatesVectorStore:
         Returns:
             List of (metadata, similarity_score) tuples
         """
-        logger.debug(
-            f"Searching for similar concept candidates: query='{query_text[:50]}...', top_k={top_k}",
-            extra={
-                "service": "aclarai",
-                "filename.function_name": "concept_candidates_vector_store.ConceptCandidatesVectorStore.find_similar_candidates",
-                "query_length": len(query_text),
-                "top_k": top_k,
-            },
-        )
         try:
-            # Use VectorStoreIndex for similarity search
-            query_engine = self.vector_index.as_query_engine(
-                similarity_top_k=top_k,
-                response_mode="no_text",
+            return _pgvector.search(
+                self.vector_index, query_text, top_k, similarity_threshold
             )
-            response = query_engine.query(query_text)
-            results = []
-            if hasattr(response, "source_nodes"):
-                for node in response.source_nodes:
-                    metadata = node.node.metadata
-                    score = getattr(node, "score", 0.0)
-                    # Apply similarity threshold if specified
-                    if similarity_threshold is None or score >= similarity_threshold:
-                        results.append((metadata, score))
-            logger.debug(
-                f"Found {len(results)} similar concept candidates",
-                extra={
-                    "service": "aclarai",
-                    "filename.function_name": "concept_candidates_vector_store.ConceptCandidatesVectorStore.find_similar_candidates",
-                    "results_count": len(results),
-                },
-            )
-            return results
-        except Exception as e:
-            logger.error(
-                f"Failed to find similar concept candidates: {e}",
-                extra={
-                    "service": "aclarai",
-                    "filename.function_name": "concept_candidates_vector_store.ConceptCandidatesVectorStore.find_similar_candidates",
-                    "error": str(e),
-                },
-            )
+        except Exception:
+            logger.error("Failed to find similar concept candidates")
             return []
 
     def update_candidate_status(
@@ -364,70 +314,16 @@ class ConceptCandidatesVectorStore:
             return []
 
     def _initialize_pgvector_store(self) -> PGVectorStore:
-        """Initialize PGVectorStore for concept_candidates collection."""
-        try:
-            # Ensure pgvector extension is enabled
-            self._ensure_pgvector_extension()
-            # Initialize PGVectorStore with concept_candidates collection
-            vector_store = PGVectorStore.from_params(
-                database=self.config.postgres.database,
-                host=self.config.postgres.host,
-                password=self.config.postgres.password,
-                port=str(self.config.postgres.port),
-                user=self.config.postgres.user,
-                table_name=self.collection_name,
-                embed_dim=self.embed_dim,
-                hnsw_kwargs={
-                    "hnsw_m": 16,
-                    "hnsw_ef_construction": 64,
-                    "hnsw_ef_search": 40,
-                },
-            )
-            logger.info(
-                f"Initialized PGVectorStore for concept_candidates: {self.collection_name}",
-                extra={
-                    "service": "aclarai",
-                    "filename.function_name": "concept_candidates_vector_store.ConceptCandidatesVectorStore._initialize_pgvector_store",
-                    "table_name": self.collection_name,
-                },
-            )
-            return vector_store
-        except Exception as e:
-            logger.error(
-                f"Failed to initialize PGVectorStore for concept_candidates: {e}",
-                extra={
-                    "service": "aclarai",
-                    "filename.function_name": "concept_candidates_vector_store.ConceptCandidatesVectorStore._initialize_pgvector_store",
-                    "error": str(e),
-                },
-            )
-            raise
+        self._ensure_pgvector_extension()
+        return _pgvector.create_store(
+            PGVectorStore,
+            self.config.postgres,
+            table_name=self.collection_name,
+            embed_dim=self.embed_dim,
+        )
 
     def _ensure_pgvector_extension(self):
-        """Ensure the pgvector extension is enabled in PostgreSQL."""
-        try:
-            from sqlalchemy import text
-
-            with self.engine.connect() as conn:
-                conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
-                conn.commit()
-            logger.debug(
-                "Ensured pgvector extension is enabled",
-                extra={
-                    "service": "aclarai",
-                    "filename.function_name": "concept_candidates_vector_store.ConceptCandidatesVectorStore._ensure_pgvector_extension",
-                },
-            )
-        except Exception as e:
-            logger.error(
-                f"Failed to enable pgvector extension: {e}",
-                extra={
-                    "service": "aclarai",
-                    "filename.function_name": "concept_candidates_vector_store.ConceptCandidatesVectorStore._ensure_pgvector_extension",
-                    "error": str(e),
-                },
-            )
-            raise
+        _pgvector.ensure_extension(self.engine)
 
     def _convert_candidates_to_documents(
         self, candidates: List[NounPhraseCandidate]
@@ -457,7 +353,7 @@ class ConceptCandidatesVectorStore:
             doc = Document(
                 text=candidate.normalized_text,  # This is what gets embedded and searched
                 metadata=metadata,
-                doc_id=f"{candidate.source_node_type}_{candidate.source_node_id}_{candidate.text[:50]}",
+                doc_id=candidate_id(candidate),
                 embedding=candidate.embedding,
             )
             documents.append(doc)

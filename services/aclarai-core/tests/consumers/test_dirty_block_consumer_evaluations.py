@@ -1,3 +1,4 @@
+import asyncio
 import json
 import os
 import tempfile
@@ -5,7 +6,7 @@ import threading
 import time
 from dataclasses import asdict
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
 import pika
 import pytest
@@ -17,6 +18,8 @@ from aclarai_shared.config import (
 )
 from aclarai_shared.graph.neo4j_manager import Neo4jGraphManager
 from aclarai_shared.tools.factory import ToolFactory
+from llama_index.core.agent.workflow import BaseWorkflowAgent
+from llama_index.core.llms import MockLLM
 from llama_index.core.llms.llm import LLM as LlamaLLM
 
 
@@ -187,6 +190,35 @@ def consumer_instance(
         return consumer
 
 
+@pytest.fixture
+def workflow_consumer(mock_consumer_config, mock_tool_factory_fixture):
+    """Use the consumer's actual workflow adapters with synthetic inputs and sinks."""
+    mock_consumer_config.processing.retries = {"max_attempts": 1}
+    mock_tool_factory_fixture.get_tools_for_agent.return_value = []
+    with (
+        patch.object(DirtyBlockConsumer, "_initialize_llm", return_value=MockLLM()),
+        patch.multiple(
+            "aclarai_core.dirty_block_consumer",
+            Neo4jGraphManager=MagicMock(),
+            ConceptProcessor=MagicMock(),
+            RabbitMQManager=MagicMock(),
+            aclaraiVectorStoreManager=MagicMock(),
+            ToolFactory=MagicMock(return_value=mock_tool_factory_fixture),
+            ClaimEvaluationGraphService=MagicMock(),
+            MarkdownUpdaterService=MagicMock(),
+        ),
+    ):
+        consumer = DirtyBlockConsumer(config=mock_consumer_config)
+    consumer._read_block_from_file = MagicMock(
+        return_value={"aclarai_id": "s1", "semantic_text": "Synthetic source"}
+    )
+    consumer._sync_block_with_graph = MagicMock(return_value=True)
+    consumer._get_claims_for_evaluation = MagicMock(
+        return_value=[{"id": "c1", "text": "Synthetic claim"}]
+    )
+    return consumer
+
+
 class TestDirtyBlockConsumerEvaluationMethods:
     def test_get_claims_success(self, consumer_instance, mock_graph_manager_fixture):
         source_block_id = "s1"
@@ -200,12 +232,12 @@ class TestDirtyBlockConsumerEvaluationMethods:
 
         assert claims == expected_claims
         expected_query = """
-        MATCH (claim:Claim)-[r:ORIGINATES_FROM]->(block:Block {id: $source_block_id})
+        MATCH (claim:Claim)-[r:ORIGINATES_FROM|REFERENCES]->(block:Block {id: $source_block_id})
         WHERE r.entailed_score IS NULL OR claim.needs_reprocessing = true
-        RETURN claim.id AS id, claim.text AS text
+        RETURN DISTINCT claim.id AS id, claim.text AS text
         """.strip()
         mock_graph_manager_fixture.execute_query.assert_called_once_with(
-            expected_query, parameters={"source_block_id": source_block_id}
+            expected_query, {"source_block_id": source_block_id}
         )
 
     def test_get_claims_none_found(self, consumer_instance, mock_graph_manager_fixture):
@@ -234,6 +266,54 @@ class TestDirtyBlockConsumerEvaluationMethods:
 
 
 class TestDirtyBlockConsumerProcessBlockIntegration:
+    @pytest.mark.parametrize("in_loop", [False, True], ids=["disabled", "running-loop"])
+    def test_skipped_workflows_preserve_scores(self, workflow_consumer, in_loop):
+        consumer = workflow_consumer
+        message = {
+            "aclarai_id": "s1",
+            "file_path": "test.md",
+            "change_type": "modified",
+        }
+
+        async def from_loop():
+            return consumer._process_dirty_block(message)
+
+        with patch.object(BaseWorkflowAgent, "run") as run:
+            if in_loop:
+                consumer.entailment_agent.enable_workflow = True
+                consumer.coverage_agent.enable_workflow = True
+                consumer.decontextualization_agent.enable_workflow = True
+                assert asyncio.run(from_loop()) is True
+            else:
+                assert consumer._process_dirty_block(message) is True
+
+        run.assert_not_called()
+        consumer._sync_block_with_graph.assert_called_once()
+        consumer.graph_service.update_relationship_score.assert_not_called()
+        consumer.markdown_service.add_or_update_score.assert_not_called()
+
+    def test_only_skipped_score_is_preserved(self, workflow_consumer):
+        consumer = workflow_consumer
+        consumer.entailment_agent = MagicMock(
+            evaluate_entailment=MagicMock(return_value=(None, "Parse error"))
+        )
+        consumer.decontextualization_agent = MagicMock(
+            evaluate_claim_decontextualization=MagicMock(return_value=(0.0, "success"))
+        )
+        message = {"aclarai_id": "s1", "file_path": "test.md", "change_type": "created"}
+
+        with patch.object(BaseWorkflowAgent, "run") as run:
+            assert consumer._process_dirty_block(message) is True
+
+        run.assert_not_called()
+        assert consumer.graph_service.update_relationship_score.call_args_list == [
+            call("c1", "s1", "entailed_score", None),
+            call("c1", "s1", "decontextualization_score", 0.0),
+        ]
+        consumer.markdown_service.add_or_update_score.assert_called_once_with(
+            str(consumer.vault_path / "test.md"), "s1", "decontextualization_score", 0.0
+        )
+
     @patch.object(DirtyBlockConsumer, "_read_block_from_file")
     @patch.object(DirtyBlockConsumer, "_sync_block_with_graph")
     @patch.object(DirtyBlockConsumer, "_get_claims_for_evaluation")

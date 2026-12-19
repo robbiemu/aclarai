@@ -1,18 +1,23 @@
-# In shared/aclarai_shared/tools/factory.py
+"""Build only the graph, evidence, search and vector tools selected by the host."""
+
+from __future__ import annotations
 
 import logging
-from typing import Any, Callable, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional
 
+from aclarai_contracts import Knowledge
 from llama_index.core.tools import BaseTool, ToolMetadata
 
-from aclarai_shared.graph.neo4j_manager import Neo4jGraphManager
-
-from .implementations.claim_search_tool import ClaimSearchTool
-from .implementations.neo4j_tool import Neo4jQueryTool
+from .evidence import evidence_tools
 from .implementations.vector_search_tool import VectorSearchTool
 from .implementations.web_search.base import WebSearchTool
-from .implementations.web_search.provider import create_provider
-from .vector_store_manager import VectorStoreManager
+
+if TYPE_CHECKING:
+    from aclarai_shared.graph.neo4j_manager import Neo4jGraphManager
+
+    from .implementations.claim_search_tool import ClaimSearchTool
+    from .implementations.neo4j_tool import Neo4jQueryTool
+    from .vector_store_manager import VectorStoreManager
 
 logger = logging.getLogger(__name__)
 
@@ -29,11 +34,13 @@ class ToolFactory:
         config: Dict[str, Any],
         vector_store_manager: VectorStoreManager,
         neo4j_manager: Optional[Neo4jGraphManager] = None,
+        knowledge: Knowledge | None = None,
     ) -> None:
         """Initialize the tool factory."""
         self._config = config.get("tools", {})
         self.vector_store_manager = vector_store_manager
         self.neo4j_manager = neo4j_manager
+        self.knowledge = knowledge
         # Instance-level cache to store initialized tools for each agent
         self._agent_tool_cache: Dict[str, List[BaseTool | Callable[..., Any]]] = {}
 
@@ -64,6 +71,10 @@ class ToolFactory:
             params = tool_config.get("params", {})
 
             tool: Optional[BaseTool] = None
+            if tool_type == "EvidenceTools":
+                if self.knowledge is not None:
+                    tools.extend(evidence_tools(self.knowledge))
+                continue
             if tool_type == "VectorSearchTool":
                 tool = self._initialize_vector_search_tool(params)
             elif tool_type == "Neo4jQueryTool":
@@ -93,6 +104,8 @@ class ToolFactory:
             logger.error("Neo4j manager not available for ClaimSearchTool.")
             return None
         try:
+            from .implementations.claim_search_tool import ClaimSearchTool
+
             metadata = ToolMetadata(
                 name="claim_search",
                 description="Searches for claims related to a given concept.",
@@ -108,9 +121,11 @@ class ToolFactory:
         self, config: Dict[str, Any]
     ) -> Optional[Neo4jQueryTool]:
         """Initialize the Neo4j query tool from its configuration section."""
-        if not config.get("enabled", True):
+        if not config.get("enabled", False):
             return None
         try:
+            from .implementations.neo4j_tool import Neo4jQueryTool
+
             tool = Neo4jQueryTool.from_config(config)
             if tool:
                 logger.info("Successfully initialized Neo4j query tool.")
@@ -155,6 +170,8 @@ class ToolFactory:
         if not config.get("enabled", False):
             return None
         try:
+            from .implementations.web_search.provider import create_provider
+
             provider_name = config.get("provider")
             if not provider_name:
                 logger.error("No web search provider specified in config.")

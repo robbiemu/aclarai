@@ -1,8 +1,8 @@
-## 📚 ClarifAI Project Documentation: Your Compass
+# aclarai documentation
 
-Welcome to the ClarifAI documentation hub! This file serves as your central point of orientation, guiding you through the various architectural decisions, technical specifications, and project plans that define ClarifAI.
+Start with the [0.2.0 workspace guide](../components/README.md), [migration and rollback](migration.md), [component audit](architecture-audit.md), [offline installation](../release/OFFLINE.md) and [release procedure](../release/README.md). The [spending guide](../components/SPENDING.md) covers separately authorized API work.
 
-Whether you're a new team member, a seasoned contributor, or just exploring the project, this guide will help you find the information you need quickly.
+The following index includes earlier project plans, service documentation and wiki pages. Historical names and setup instructions may predate component separation. Use the workspace guide for the current command-line client.
 
 ## 📖 Documentation Philosophy: Finding the Right Document
 
@@ -21,14 +21,14 @@ Some documentation, particularly documentation of actually implemented structure
 
 ### 🚀 1. Project Vision & Product
 
-These documents articulate the core purpose, user value, and high-level technical direction of ClarifAI.
+These documents articulate the core purpose, user value, and high-level technical direction of aclarai.
 
-*   **[ClarifAI: Technical Overview](https://github.com/robbiemu/aclarai/wiki/Technical-Overview)**
-*   **[Selected User Stories for ClarifAI](https://github.com/robbiemu/aclarai/wiki/Epic_1)**
+*   **[aclarai: Technical Overview](https://github.com/robbiemu/aclarai/wiki/Technical-Overview)**
+*   **[Selected User Stories for aclarai](https://github.com/robbiemu/aclarai/wiki/Epic_1)**
 
 ### 🧩 2. Core Component Overviews (The "What")
 
-These documents provide high-level summaries of ClarifAI's major systems. They are the best starting point for understanding what each component does.
+These documents provide high-level summaries of aclarai's major systems. They are the best starting point for understanding what each component does.
 
 *   **Block Syncing Loop**
 *   **Claimify Pipeline System**
@@ -43,7 +43,7 @@ These documents provide high-level summaries of ClarifAI's major systems. They a
 
 These documents detail the foundational architectural choices and cross-cutting design principles that govern development.
 
-*   **[ClarifAI Deployment Architecture (Docker Compose Edition)](https://github.com/robbiemu/aclarai/wiki/Architecture)**
+*   **[aclarai Deployment Architecture (Docker Compose Edition)](https://github.com/robbiemu/aclarai/wiki/Architecture)**
 *   **[UI Design Docs](https://github.com/robbiemu/aclarai/wiki/Design-Config-Panel)**
 *   **Error Handling and Resilience Strategy**
 *   **Logging Strategy**
@@ -54,7 +54,7 @@ These documents detail the foundational architectural choices and cross-cutting 
 
 These documents specify the implementation details of core services and how data flows and is stored.
 
-*   **[ClarifAI Graph–Vault Sync Design](https://github.com/robbiemu/aclarai/wiki/On-Graph-Vault-Synchronization)**
+*   **[aclarai Graph–Vault Sync Design](https://github.com/robbiemu/aclarai/wiki/On-Graph-Vault-Synchronization)**
 *   **[Pluggable Format Conversion System](https://github.com/robbiemu/aclarai/wiki/On-Pluggable-Formats)**
 *   **Vector Store Summary**
 *   **[Neo4j Interaction Strategy](https://github.com/robbiemu/aclarai/wiki/Idea-neo4J-ineteraction)**
@@ -62,7 +62,7 @@ These documents specify the implementation details of core services and how data
 
 ### 🧠 5. Agent & AI Logic (Deep Dives)
 
-These documents explain the intricate workings of ClarifAI's intelligent agents and their underlying AI logic.
+These documents explain the intricate workings of aclarai's intelligent agents and their underlying AI logic.
 
 *   **[Claim Generation Walkthrough](https://github.com/robbiemu/aclarai/wiki/On-Claim-Generation)**
 *   **[Concept Creation and Drift Handling](https://github.com/robbiemu/aclarai/wiki/On-Concepts)**
@@ -72,7 +72,7 @@ These documents explain the intricate workings of ClarifAI's intelligent agents 
 
 ### 📚 6. Guides & Tutorials (The "How")
 
-These documents provide practical instructions and comprehensive references for using, configuring, and contributing to ClarifAI.
+These documents provide practical instructions and comprehensive references for using, configuring, and contributing to aclarai.
 
 *   **Guides (Reference Manuals):**
     *   **Claimify Pipeline Guide**
@@ -91,8 +91,8 @@ These documents cover our agile development process and sprint plans.
 
 ## 🔗 Additional Resources
 
-For comprehensive project documentation, visit the [ClarifAI Wiki](https://github.com/robbiemu/aclarai/wiki) where you'll find detailed technical specifications, architectural decisions, and implementation guides.
+For comprehensive project documentation, visit the [aclarai Wiki](https://github.com/robbiemu/aclarai/wiki) where you'll find detailed technical specifications, architectural decisions, and implementation guides.
 
 ## 🤝 Contributing to Documentation
 
-This documentation is a living asset. If you find errors, omissions, or areas that could be clearer, please feel free to open an issue or submit a pull request. Your contributions help make ClarifAI better for everyone.
+This documentation is a living asset. If you find errors, omissions, or areas that could be clearer, please feel free to open an issue or submit a pull request. Your contributions help make aclarai better for everyone.

@@ -1,99 +1,49 @@
 name: Basic Validation
-
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
-  python-syntax:
-    name: Python Syntax Check
-    runs-on: ubuntu-latest
-    
+  validate:
+    name: Validate source and Compose configuration
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
-    - name: Checkout code
-      uses: actions/checkout@v4
-      
-    - name: Set up Python
-      uses: actions/setup-python@v5
-      with:
-        python-version: '3.11'
-        
-    - name: Check Python syntax
-      run: |
-        echo "Checking Python syntax for all .py files..."
-        find . -name "*.py" -type f -exec python -m py_compile {} \;
-        echo "✅ All Python files have valid syntax"
-        
-    - name: Check basic imports
-      run: |
-        echo "Checking basic Python imports..."
-        # Test that Python files can be imported without missing builtin dependencies
-        find . -path "./services/*/tests" -name "test_*.py" -type f | head -3 | while read file; do
-          echo "Checking syntax of $file"
-          python -m py_compile "$file" || echo "Warning: $file has syntax issues"
-        done
-        echo "✅ Basic import checks completed"
-
-  yaml-validation:
-    name: YAML Validation
-    runs-on: ubuntu-latest
-    
-    steps:
-    - name: Checkout code
-      uses: actions/checkout@v4
-      
-    - name: Set up Python
-      uses: actions/setup-python@v5
-      with:
-        python-version: '3.11'
-        
-    - name: Install PyYAML
-      run: pip install PyYAML
-      
-    - name: Validate YAML files
-      run: |
-        echo "Validating YAML files..."
-        find . -name "*.yml" -o -name "*.yaml" | while read file; do
-          echo "Validating $file"
-          python -c "import yaml; yaml.safe_load(open('$file'))" || echo "Warning: $file has YAML syntax issues"
-        done
-        echo "✅ YAML validation completed"
-
-  docker-config:
-    name: Docker Configuration Check
-    runs-on: ubuntu-latest
-    
-    steps:
-    - name: Checkout code
-      uses: actions/checkout@v4
-      
-    - name: Copy environment file
-      run: cp .env.example .env
-      
-    - name: Validate docker-compose.yml syntax
-      run: |
-        echo "Validating docker-compose.yml configuration..."
-        # Test with default profile configuration (all Docker services)
-        docker compose --profile default --profile postgres --profile neo4j --profile rabbitmq config > /dev/null
-        echo "✅ docker-compose.yml is valid with all profiles"
-        
-        # Test with minimal profile configuration
-        docker compose --profile default config > /dev/null
-        echo "✅ docker-compose.yml is valid with minimal profile"
-        
-    - name: Check Dockerfile syntax
-      run: |
-        echo "Checking Dockerfile syntax..."
-        # Use docker-compose to validate build configurations
-        # This checks syntax and build context properly
-        for service in aclarai-core vault-watcher scheduler aclarai-ui; do
-          echo "Checking Dockerfile for service: $service"
-          if docker compose --profile default build --dry-run $service > /dev/null 2>&1; then
-            echo "✅ $service Dockerfile syntax is valid"
-          else
-            # Fallback: basic syntax check with hadolint if available, or manual parse
-            echo "⚠️ $service Dockerfile may have syntax issues (or missing dependencies)"
-          fi
-        done
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: '3.12.15'
+      - name: Check tracked Python and YAML files
+        run: |
+          set -euo pipefail
+          grep '^pyyaml==' .github/release/test.txt > "$RUNNER_TEMP/yaml.txt"
+          python -I -m pip install --only-binary=:all: --require-hashes -r "$RUNNER_TEMP/yaml.txt"
+          python -I -B - <<'PY'
+          import os, pathlib, subprocess, yaml
+          class ComposeLoader(yaml.SafeLoader):
+              pass
+          ComposeLoader.add_constructor("!reset", ComposeLoader.construct_yaml_null)
+          for name in subprocess.check_output(["git", "ls-files", "-z"]).split(b"\0"):
+              path = pathlib.Path(os.fsdecode(name))
+              if path.suffix == ".py":
+                  compile(path.read_bytes(), str(path), "exec")
+              elif path.suffix in {".yaml", ".yml"}:
+                  loader = ComposeLoader if path.match("docker-compose.external-*.yml") else yaml.SafeLoader
+                  list(yaml.load_all(path.read_bytes(), Loader=loader))
+          PY
+      - name: Check package-specific publishing identities and permissions
+        run: python -I -B release/check_publishers.py
+      - name: Check all Compose profiles without starting services
+        run: |
+          cp .env.example .env
+          docker compose --profile '*' config --quiet
+          docker compose --profile default config --quiet
+          python -I -B scripts/test_compose_manager.py

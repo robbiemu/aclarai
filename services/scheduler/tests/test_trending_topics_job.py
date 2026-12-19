@@ -14,10 +14,11 @@ from shared.aclarai_shared.config import TrendingTopicsJobConfig
 
 
 @pytest.fixture
-def mock_config():
+def mock_config(tmp_path):
     """Create a mock configuration for testing."""
     config = Mock()
-    config.vault_path = "/tmp/test_vault"
+    # The job snapshots its vault path during construction.
+    config.vault_path = str(tmp_path)
 
     # Create nested mock structure for scheduler.jobs.trending_topics
     trending_topics_config = TrendingTopicsJobConfig(
@@ -80,7 +81,7 @@ def test_trending_topics_job_initialization(mock_config):
         job = TrendingTopicsJob(config=mock_config)
         assert job.config == mock_config
         assert job.job_config == mock_config.scheduler.jobs.trending_topics
-        assert job.vault_path == Path("/tmp/test_vault")
+        assert job.vault_path == Path(mock_config.vault_path)
 
 
 def test_get_time_windows():
@@ -255,16 +256,14 @@ def test_run_job_success(mock_config, mock_neo4j_manager):
     ):
         job = TrendingTopicsJob(config=mock_config, neo4j_manager=mock_neo4j_manager)
 
-        with tempfile.TemporaryDirectory() as temp_dir:
-            mock_config.vault_path = temp_dir
+        stats = job.run_job()
 
-            stats = job.run_job()
-
-            assert stats["success"] is True
-            assert stats["concepts_analyzed"] == 3
-            assert stats["trending_concepts_selected"] > 0
-            assert stats["file_written"] is True
-            assert len(stats["error_details"]) == 0
+        assert stats["success"] is True
+        assert stats["concepts_analyzed"] == 3
+        assert stats["trending_concepts_selected"] > 0
+        assert stats["file_written"] is True
+        assert len(stats["error_details"]) == 0
+        assert len(list(job.vault_path.glob("*.md"))) == 1
 
 
 def test_run_job_no_concepts(mock_config):
@@ -278,16 +277,14 @@ def test_run_job_no_concepts(mock_config):
     ):
         job = TrendingTopicsJob(config=mock_config, neo4j_manager=mock_neo4j_manager)
 
-        with tempfile.TemporaryDirectory() as temp_dir:
-            mock_config.vault_path = temp_dir
+        stats = job.run_job()
 
-            stats = job.run_job()
-
-            assert stats["success"] is True  # Should still succeed with empty content
-            assert stats["concepts_analyzed"] == 0
-            assert stats["trending_concepts_selected"] == 0
-            assert stats["file_written"] is True
-            assert len(stats["error_details"]) == 0
+        assert stats["success"] is True  # Should still succeed with empty content
+        assert stats["concepts_analyzed"] == 0
+        assert stats["trending_concepts_selected"] == 0
+        assert stats["file_written"] is True
+        assert len(stats["error_details"]) == 0
+        assert len(list(job.vault_path.glob("*.md"))) == 1
 
 
 def test_run_job_database_error(mock_config):
@@ -303,16 +300,14 @@ def test_run_job_database_error(mock_config):
     ):
         job = TrendingTopicsJob(config=mock_config, neo4j_manager=mock_neo4j_manager)
 
-        with tempfile.TemporaryDirectory() as temp_dir:
-            mock_config.vault_path = temp_dir
+        stats = job.run_job()
 
-            stats = job.run_job()
-
-            # Job should recover gracefully and write an empty file
-            assert stats["success"] is True  # Job succeeds with graceful degradation
-            assert stats["concepts_analyzed"] == 0
-            assert stats["trending_concepts_selected"] == 0
-            assert stats["file_written"] is True  # Empty file should still be written
-            assert (
-                len(stats["error_details"]) == 0
-            )  # No errors in final stats (graceful handling)
+        # Job should recover gracefully and write an empty file
+        assert stats["success"] is True  # Job succeeds with graceful degradation
+        assert stats["concepts_analyzed"] == 0
+        assert stats["trending_concepts_selected"] == 0
+        assert stats["file_written"] is True  # Empty file should still be written
+        assert (
+            len(stats["error_details"]) == 0
+        )  # No errors in final stats (graceful handling)
+        assert len(list(job.vault_path.glob("*.md"))) == 1

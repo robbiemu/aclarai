@@ -1,0 +1,134 @@
+{
+  "schema": 1,
+  "api": 1,
+  "distributions": {
+    "aclarai": {
+      "repo": "aclarai",
+      "path": "components",
+      "version": "0.2.0",
+      "tag": "v0.2.0",
+      "module": "aclarai.cli",
+      "callables": [
+        "main"
+      ]
+    },
+    "aclarai-contracts": {
+      "repo": "aclarai-contracts",
+      "path": ".",
+      "version": "0.2.0",
+      "tag": "v0.2.0",
+      "module": "aclarai_contracts",
+      "callables": [
+        "Scope",
+        "from_dict",
+        "to_dict"
+      ]
+    },
+    "aclarai-reasoning": {
+      "repo": "aclarai-reasoning",
+      "path": ".",
+      "version": "0.2.0",
+      "tag": "v0.2.0",
+      "module": "aclarai_reasoning",
+      "callables": [
+        "synthesize",
+        "originals",
+        "observation_support",
+        "compare",
+        "risks"
+      ]
+    },
+    "aclarai-obsidian": {
+      "repo": "aclarai-obsidian",
+      "path": ".",
+      "version": "0.2.0",
+      "tag": "v0.2.0",
+      "module": "aclarai_obsidian",
+      "callables": [
+        "Publisher"
+      ]
+    },
+    "aclarai-hindsight": {
+      "repo": "aclarai-hindsight",
+      "path": ".",
+      "version": "0.2.0",
+      "tag": "v0.2.0",
+      "module": "aclarai_hindsight",
+      "callables": [
+        "HindsightProvider",
+        "EvidenceJournal"
+      ]
+    },
+    "aclarai-hindsight-server": {
+      "repo": "aclarai-hindsight",
+      "path": "server",
+      "version": "0.2.0",
+      "tag": "v0.2.0",
+      "module": "aclarai_hindsight_server",
+      "callables": [
+        "Relationships",
+        "BankTables"
+      ]
+    },
+    "aclarai-neo4j": {
+      "repo": "aclarai-neo4j",
+      "path": ".",
+      "version": "0.2.0",
+      "tag": "v0.2.0",
+      "module": "aclarai_neo4j",
+      "callables": [
+        "Provider"
+      ]
+    },
+    "aclarai-import": {
+      "repo": "aclarai-import",
+      "path": ".",
+      "version": "0.2.0",
+      "tag": "v0.2.0",
+      "module": "aclarai_import",
+      "callables": [
+        "document"
+      ]
+    },
+    "aclarai-editor": {
+      "repo": "aclarai-editor",
+      "path": ".",
+      "version": "0.2.0",
+      "tag": "v0.2.0",
+      "module": "aclarai_editor",
+      "callables": [
+        "plan_edits"
+      ]
+    },
+    "aclarai-claimify": {
+      "repo": "aclarai_claimify",
+      "path": ".",
+      "version": "0.2.0",
+      "tag": "v0.2.0",
+      "module": "aclarai_claimify.adapter",
+      "callables": [
+        "extract"
+      ]
+    }
+  },
+  "profiles": {
+    "default": [
+      "aclarai",
+      "aclarai-contracts",
+      "aclarai-reasoning",
+      "aclarai-editor",
+      "aclarai-obsidian",
+      "aclarai-hindsight"
+    ],
+    "neo4j": [
+      "aclarai-neo4j"
+    ],
+    "extraction": [
+      "aclarai-import",
+      "aclarai-claimify"
+    ]
+  },
+  "administrator_only": [
+    "aclarai-hindsight-server"
+  ]
+}

@@ -20,13 +20,17 @@ logging.basicConfig(
 )
 logger = logging.getLogger("aclarai-ui")
 
+_PREVIEW_NOTICE = (
+    "Conversion runs in memory. This preview writes no vault files or import log."
+)
+
 
 class ImportStatusTracker:
     """Class to track import status and queue for UI display."""
 
     def __init__(self):
         self.import_queue = []
-        self.summary_stats = {"imported": 0, "failed": 0, "fallback": 0, "skipped": 0}
+        self.summary_stats = {"previewed": 0, "failed": 0, "fallback": 0, "skipped": 0}
         # Initialize the real plugin orchestrator
         self.orchestrator = ImportOrchestrator()
         logger.info(
@@ -45,7 +49,7 @@ class ImportStatusTracker:
     ) -> str:
         """Map plugin ImportStatus enum to UI-friendly status strings."""
         status_mapping = {
-            PluginImportStatus.SUCCESS: "✅ Imported",
+            PluginImportStatus.SUCCESS: "✅ Previewed",
             PluginImportStatus.IGNORED: "⏸️ Skipped",
             PluginImportStatus.ERROR: "❌ Failed",
             PluginImportStatus.SKIPPED: "❌ Failed",  # No plugin could handle it
@@ -201,14 +205,7 @@ class ImportStatusTracker:
             header = "| Filename | Status | Detector | Time |\n|----------|--------|----------|------|\n"
             rows = []
             for item in self.import_queue:
-                status_icon = {
-                    "✅ Imported": "✅",
-                    "❌ Failed": "❌",
-                    "⚠️ Fallback": "⚠️",
-                    "⏸️ Skipped": "⏸️",
-                    "Processing...": "🔄",
-                }.get(item["status"], "🔄")
-                row = f"| {item['filename']} | {status_icon} {item['status']} | {item['detector']} | {item['timestamp']} |"
+                row = f"| {item['filename']} | {item['status']} | {item['detector']} | {item['timestamp']} |"
                 rows.append(row)
             return header + "\n".join(rows)
         except Exception as e:
@@ -226,13 +223,13 @@ class ImportStatusTracker:
             return "Error displaying import queue. Please check logs for details."
 
     def get_summary(self) -> str:
-        """Get post-import summary with configurable paths."""
+        """Summarize in-memory conversions for this session."""
         try:
             if not self.import_queue:
                 return ""
             total = len(self.import_queue)
-            imported = sum(
-                1 for item in self.import_queue if item["status"] == "✅ Imported"
+            previewed = sum(
+                1 for item in self.import_queue if item["status"] == "✅ Previewed"
             )
             failed = sum(
                 1 for item in self.import_queue if item["status"] == "❌ Failed"
@@ -250,23 +247,20 @@ class ImportStatusTracker:
                     "component": "ImportStatusTracker",
                     "action": "get_summary",
                     "total_files": total,
-                    "imported": imported,
+                    "previewed": previewed,
                     "failed": failed,
                     "fallback": fallback,
                     "skipped": skipped,
                 },
             )
-            # Get configured paths for next steps links
-            next_steps_links = config.get_next_steps_links()
-            summary = f"""## 📊 Import Summary
+            summary = f"""## 📊 Preview Summary
+{_PREVIEW_NOTICE}
+
 **Total Files Processed:** {total}
-✅ **Successfully Imported:** {imported} files
-⚠️ **Used Fallback Plugin:** {fallback} files
-❌ **Failed to Import:** {failed} files
-⏸️ **Skipped (Duplicates):** {skipped} files
-### Next Steps:
-- [View Imported Files]({next_steps_links["vault"]}) (files written to vault)
-- [Download Import Log]({next_steps_links["logs"]}) (detailed processing logs)
+- ✅ **Previewed With Format Plugin:** {previewed} files
+- ⚠️ **Used Fallback Plugin:** {fallback} files
+- ❌ **Failed to Preview:** {failed} files
+- ⏸️ **Skipped:** {skipped} files
 """
             return summary
         except Exception as e:
@@ -281,7 +275,7 @@ class ImportStatusTracker:
                 },
             )
             # Graceful degradation: return basic error message
-            return "## 📊 Import Summary\n\nError generating summary. Please check logs for details."
+            return "## 📊 Preview Summary\n\nError generating summary. Please check logs for details."
 
 
 def real_plugin_orchestrator(
@@ -304,7 +298,7 @@ def real_plugin_orchestrator(
                     "action": "real_import",
                 },
             )
-            return "No file selected for import.", "", import_status
+            return "No file selected for preview.", "", import_status
 
         filename = os.path.basename(file_path)
         logger.info(
@@ -439,6 +433,110 @@ def clear_import_queue(
         return "Error clearing queue. Please refresh the page.", "", import_status
 
 
+def _import_panel(*, standalone: bool) -> None:
+    """Build both entry points with the same per-session state and callbacks."""
+    # Session-based state management for import status
+    import_status_state = gr.State(ImportStatusTracker())
+    if standalone:
+        gr.Markdown("# 📥 aclarai Import Preview")
+    gr.Markdown(
+        "Upload a conversation to check format detection and conversion status. "
+        + _PREVIEW_NOTICE
+    )
+    # File Picker Section
+    with gr.Group():
+        gr.Markdown("## 📁 File Selection")
+        file_input = gr.File(
+            label="Drag files here or click to browse",
+            file_types=[".json", ".txt", ".csv", ".md", ".zip"],
+            type="filepath",
+            height=100,
+        )
+        with gr.Row():
+            import_btn = gr.Button("🚀 Preview File", variant="primary", size="lg")
+            clear_btn = gr.Button("🗑️ Clear Queue", variant="secondary")
+    # Live Import Queue Section
+    with gr.Group():
+        gr.Markdown("## 📋 Preview Queue")
+        queue_display = gr.Markdown(
+            value="No files in import queue.", label="Preview Status"
+        )
+    # Preview summary
+    with gr.Group():
+        summary_display = gr.Markdown(
+            value="Preview a file to see the summary.", label="Summary"
+        )
+
+    # Event handlers with error handling and state management
+    def safe_real_plugin_orchestrator(
+        file_input_value, import_status
+    ) -> Tuple[str, str, ImportStatusTracker]:
+        try:
+            queue_display, summary_display, updated_status = real_plugin_orchestrator(
+                file_input_value, import_status
+            )
+            return queue_display, summary_display, updated_status
+        except Exception as e:
+            logger.error(
+                "Error in real plugin orchestrator",
+                extra={
+                    "service": "aclarai-ui",
+                    "component": "interface_handler",
+                    "action": "real_orchestrator",
+                    "error": str(e),
+                    "error_type": type(e).__name__,
+                },
+            )
+            return (
+                "Error processing file. Please try again.",
+                "Processing failed.",
+                import_status,
+            )
+
+    def safe_clear_import_queue(
+        import_status,
+    ) -> Tuple[str, str, ImportStatusTracker]:
+        try:
+            queue_display, summary_display, new_status = clear_import_queue(
+                import_status
+            )
+            return queue_display, summary_display, new_status
+        except Exception as e:
+            logger.error(
+                "Error clearing import queue",
+                extra={
+                    "service": "aclarai-ui",
+                    "component": "interface_handler",
+                    "action": "clear_queue",
+                    "error": str(e),
+                    "error_type": type(e).__name__,
+                },
+            )
+            return (
+                "Error clearing queue. Please refresh the page.",
+                "",
+                import_status,
+            )
+
+    import_btn.click(
+        fn=safe_real_plugin_orchestrator,
+        inputs=[file_input, import_status_state],
+        outputs=[queue_display, summary_display, import_status_state],
+    )
+    # Auto-process on file upload
+    file_input.change(
+        fn=safe_real_plugin_orchestrator,
+        inputs=[file_input, import_status_state],
+        outputs=[queue_display, summary_display, import_status_state],
+    )
+    # Clear queue handler
+    clear_btn.click(
+        fn=safe_clear_import_queue,
+        inputs=[import_status_state],
+        outputs=[queue_display, summary_display, import_status_state],
+    )
+
+
 def create_import_interface() -> gr.Blocks:
     """Create the complete import interface following the documented design."""
     try:
@@ -451,111 +549,9 @@ def create_import_interface() -> gr.Blocks:
             },
         )
         with gr.Blocks(
-            title="aclarai - Import Panel", theme=gr.themes.Soft()
+            title="aclarai - Import Preview", theme=gr.themes.Soft()
         ) as interface:
-            # Session-based state management for import status
-            import_status_state = gr.State(ImportStatusTracker())
-            gr.Markdown("# 📥 aclarai Import Panel")
-            gr.Markdown(
-                """Upload conversation files from various sources (ChatGPT exports, Slack logs, generic text files)
-                to process and import into the aclarai system. Files are automatically detected and processed
-                using the appropriate format plugin."""
-            )
-            # File Picker Section
-            with gr.Group():
-                gr.Markdown("## 📁 File Selection")
-                file_input = gr.File(
-                    label="Drag files here or click to browse",
-                    file_types=[".json", ".txt", ".csv", ".md", ".zip"],
-                    type="filepath",
-                    height=100,
-                )
-                with gr.Row():
-                    import_btn = gr.Button(
-                        "🚀 Process File", variant="primary", size="lg"
-                    )
-                    clear_btn = gr.Button("🗑️ Clear Queue", variant="secondary")
-            # Live Import Queue Section
-            with gr.Group():
-                gr.Markdown("## 📋 Live Import Queue")
-                queue_display = gr.Markdown(
-                    value="No files in import queue.", label="Import Status"
-                )
-            # Post-import Summary Section
-            with gr.Group():
-                gr.Markdown("## 📊 Import Summary")
-                summary_display = gr.Markdown(
-                    value="Process files to see import summary.", label="Summary"
-                )
-
-            # Event handlers with error handling and state management
-            def safe_real_plugin_orchestrator(
-                file_input_value, import_status
-            ) -> Tuple[str, str, ImportStatusTracker]:
-                try:
-                    queue_display, summary_display, updated_status = (
-                        real_plugin_orchestrator(file_input_value, import_status)
-                    )
-                    return queue_display, summary_display, updated_status
-                except Exception as e:
-                    logger.error(
-                        "Error in real plugin orchestrator",
-                        extra={
-                            "service": "aclarai-ui",
-                            "component": "interface_handler",
-                            "action": "real_orchestrator",
-                            "error": str(e),
-                            "error_type": type(e).__name__,
-                        },
-                    )
-                    return (
-                        "Error processing file. Please try again.",
-                        "Processing failed.",
-                        import_status,
-                    )
-
-            def safe_clear_import_queue(
-                import_status,
-            ) -> Tuple[str, str, ImportStatusTracker]:
-                try:
-                    queue_display, summary_display, new_status = clear_import_queue(
-                        import_status
-                    )
-                    return queue_display, summary_display, new_status
-                except Exception as e:
-                    logger.error(
-                        "Error clearing import queue",
-                        extra={
-                            "service": "aclarai-ui",
-                            "component": "interface_handler",
-                            "action": "clear_queue",
-                            "error": str(e),
-                            "error_type": type(e).__name__,
-                        },
-                    )
-                    return (
-                        "Error clearing queue. Please refresh the page.",
-                        "",
-                        import_status,
-                    )
-
-            import_btn.click(
-                fn=safe_real_plugin_orchestrator,
-                inputs=[file_input, import_status_state],
-                outputs=[queue_display, summary_display, import_status_state],
-            )
-            # Auto-process on file upload
-            file_input.change(
-                fn=safe_real_plugin_orchestrator,
-                inputs=[file_input, import_status_state],
-                outputs=[queue_display, summary_display, import_status_state],
-            )
-            # Clear queue handler
-            clear_btn.click(
-                fn=safe_clear_import_queue,
-                inputs=[import_status_state],
-                outputs=[queue_display, summary_display, import_status_state],
-            )
+            _import_panel(standalone=True)
         logger.info(
             "Import interface created successfully",
             extra={
@@ -597,123 +593,8 @@ def create_complete_interface() -> gr.Blocks:
                 into structured knowledge graphs. Use the tabs below to access different functionality."""
             )
             with gr.Tabs():
-                # Import panel content (This section remains unchanged)
-                with gr.Tab("📥 Import", id="import_tab"), gr.Group():
-                    # Session-based state management for import status
-                    import_status_state = gr.State(ImportStatusTracker())
-                    gr.Markdown(
-                        """Upload conversation files from various sources (ChatGPT exports, Slack logs, generic text files)
-                        to process and import into the aclarai system. Files are automatically detected and processed
-                        using the appropriate format plugin."""
-                    )
-                    # File Picker Section
-                    with gr.Group():
-                        gr.Markdown("## 📁 File Selection")
-                        file_input = gr.File(
-                            label="Drag files here or click to browse",
-                            file_types=[".json", ".txt", ".csv", ".md", ".zip"],
-                            type="filepath",
-                            height=100,
-                        )
-                        with gr.Row():
-                            import_btn = gr.Button(
-                                "🚀 Process File", variant="primary", size="lg"
-                            )
-                            clear_btn = gr.Button("🗑️ Clear Queue", variant="secondary")
-                    # Live Import Queue Section
-                    with gr.Group():
-                        gr.Markdown("## 📋 Live Import Queue")
-                        queue_display = gr.Markdown(
-                            value="No files in import queue.", label="Import Status"
-                        )
-                    # Post-import Summary Section
-                    with gr.Group():
-                        gr.Markdown("## 📊 Import Summary")
-                        summary_display = gr.Markdown(
-                            value="Process files to see import summary.",
-                            label="Summary",
-                        )
-
-                    # Event handlers for the import tab
-                    def safe_real_plugin_orchestrator(
-                        file_input_value, import_status
-                    ) -> Tuple[str, str, ImportStatusTracker]:
-                        try:
-                            queue_display, summary_display, updated_status = (
-                                real_plugin_orchestrator(
-                                    file_input_value, import_status
-                                )
-                            )
-                            return queue_display, summary_display, updated_status
-                        except Exception as e:
-                            logger.error(
-                                "Error in real plugin orchestrator",
-                                extra={
-                                    "service": "aclarai-ui",
-                                    "component": "interface_handler",
-                                    "action": "real_orchestrator",
-                                    "error": str(e),
-                                    "error_type": type(e).__name__,
-                                },
-                            )
-                            return (
-                                "Error processing file. Please try again.",
-                                "Processing failed.",
-                                import_status,
-                            )
-
-                    def safe_clear_import_queue(
-                        import_status,
-                    ) -> Tuple[str, str, ImportStatusTracker]:
-                        try:
-                            queue_display, summary_display, new_status = (
-                                clear_import_queue(import_status)
-                            )
-                            return queue_display, summary_display, new_status
-                        except Exception as e:
-                            logger.error(
-                                "Error clearing import queue",
-                                extra={
-                                    "service": "aclarai-ui",
-                                    "component": "interface_handler",
-                                    "action": "clear_queue",
-                                    "error": str(e),
-                                    "error_type": type(e).__name__,
-                                },
-                            )
-                            return (
-                                "Error clearing queue. Please refresh the page.",
-                                "",
-                                import_status,
-                            )
-
-                    import_btn.click(
-                        fn=safe_real_plugin_orchestrator,
-                        inputs=[file_input, import_status_state],
-                        outputs=[
-                            queue_display,
-                            summary_display,
-                            import_status_state,
-                        ],
-                    )
-                    file_input.change(
-                        fn=safe_real_plugin_orchestrator,
-                        inputs=[file_input, import_status_state],
-                        outputs=[
-                            queue_display,
-                            summary_display,
-                            import_status_state,
-                        ],
-                    )
-                    clear_btn.click(
-                        fn=safe_clear_import_queue,
-                        inputs=[import_status_state],
-                        outputs=[
-                            queue_display,
-                            summary_display,
-                            import_status_state,
-                        ],
-                    )
+                with gr.Tab("📥 Import Preview", id="import_tab"), gr.Group():
+                    _import_panel(standalone=False)
 
                 # Review Panel Tab (Unchanged)
                 with gr.Tab("📊 Review", id="review_tab"):

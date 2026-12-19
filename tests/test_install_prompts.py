@@ -5,6 +5,7 @@ in various scenarios, including Docker-like environments.
 """
 
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -47,34 +48,19 @@ def test_install_prompts_script_exists(install_script_path):
     assert mode & stat.S_IXUSR, "Install script should be executable"
 
 
-def test_install_prompts_help_message(install_script_path):
-    """Test that the script shows help message correctly."""
-    # Skip this test if dependencies are missing - we just need to verify structure
-    try:
-        result = subprocess.run(
-            ["python3", str(install_script_path), "--help"],
-            capture_output=True,
-            text=True,
-            timeout=10,
-        )
-        if result.returncode == 0:
-            assert "Install default prompt templates for aclarai" in result.stdout
-            assert "--force" in result.stdout
-            assert "--all" in result.stdout
-            assert "--prompts-dir" in result.stdout
-        else:
-            # If it fails due to dependencies, that's expected in test environment
-            # Just verify the script structure is correct
-            content = install_script_path.read_text()
-            assert "argparse" in content
-            assert "install_default_prompt" in content
-            assert "--force" in content
-            assert "--all" in content
-    except (subprocess.TimeoutExpired, subprocess.SubprocessError):
-        # If subprocess fails, just verify script structure
-        content = install_script_path.read_text()
-        assert "argparse" in content
-        assert "install_default_prompt" in content
+def test_install_prompts_help_message(install_script_path, tmp_path):
+    """Require the installed interpreter to load the command outside the tree."""
+    result = subprocess.run(
+        [sys.executable, "-I", "-B", str(install_script_path), "--help"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=15,
+        check=True,
+    )
+    assert "Install default prompt templates for aclarai" in result.stdout
+    for flag in ("--force", "--all", "--prompts-dir", "--template"):
+        assert flag in result.stdout
 
 
 def test_install_script_structure_and_imports(install_script_path):
@@ -96,24 +82,24 @@ def test_install_script_structure_and_imports(install_script_path):
     assert "--template" in content
     # Verify main function exists (account for return type annotation)
     assert "def main():" in content
-    # Fix the __name__ check (but this will still fail due to the bug in your code)
     assert 'if __name__ == "__main__":' in content
 
 
-def test_install_script_path_resolution(install_script_path):
-    """Test that the script correctly imports from the aclarai_shared package."""
-    content = install_script_path.read_text()
-    # The script should use clean package imports instead of fragile path manipulation
-    assert "from aclarai_shared.utils.prompt_installer import" in content
-    assert "install_all_default_prompts" in content
-    assert "install_default_prompt" in content
-    # Should have proper error handling for missing packages
-    assert "ImportError" in content
-    assert "pip install -e shared/" in content
-    # Should NOT use fragile path traversal (this is the improvement)
-    assert "parent.parent.parent.parent" not in content
-    assert "sys.path.insert" not in content
-    assert "importlib.util" not in content
+def test_install_script_path_resolution(install_script_path, tmp_path):
+    """A missing installation must fail closed with the supported recovery path."""
+    result = subprocess.run(
+        [sys.executable, "-I", "-S", "-B", str(install_script_path), "--all"],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert result.returncode == 1
+    assert "aclarai_shared" in result.stderr
+    assert "Stage the legacy wheels" in result.stderr
+    assert "uv sync --frozen --all-packages" in result.stderr
+    assert "pip install -e" not in result.stderr
+    assert not list(tmp_path.iterdir())
 
 
 def test_docker_file_location_structure():
@@ -137,26 +123,34 @@ def test_docker_file_location_structure():
     assert (shared_dir / "aclarai_shared").exists()
 
 
-# Mock-based tests for functionality (when dependencies are not available)
-def test_mock_install_functionality():
-    """Mock test to verify the install logic structure."""
-    # This test verifies the script structure without actually running it
-    script_path = (
-        Path(__file__).parent.parent
-        / "services"
-        / "aclarai-core"
-        / "install"
-        / "install_prompts.py"
-    )
-    content = script_path.read_text()
-    # Verify the main logic structure
-    assert "if args.all:" in content
-    assert "elif args.template:" in content
-    assert "install_default_prompt(" in content
-    assert "install_all_default_prompts(" in content
-    # Verify error handling
-    assert "except Exception as e:" in content
-    assert "sys.exit(1)" in content
-    # Verify output messages
-    assert "Installed" in content
-    assert "already exists" in content
+def test_prompt_install_preserves_changes_until_forced(install_script_path, tmp_path):
+    target = tmp_path / "custom"
+    args = [
+        sys.executable,
+        "-I",
+        "-B",
+        str(install_script_path),
+        "--prompts-dir",
+        str(target),
+    ]
+
+    def invoke(*options):
+        return subprocess.run(
+            [*args, *options],
+            cwd=tmp_path,
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=True,
+        ).stdout
+
+    assert "Installed" in invoke()
+    prompt = target / "conversation_extraction.yaml"
+    original = prompt.read_bytes()
+    assert original
+    prompt.write_bytes(b"local customization")
+    assert "already exists" in invoke("--template", "conversation_extraction")
+    assert prompt.read_bytes() == b"local customization"
+    assert "Installed" in invoke("--all", "--force")
+    assert prompt.read_bytes() == original
+    assert len(list(target.glob("*.yaml"))) == 10

@@ -694,87 +694,25 @@ class aclaraiConfig:
     def _apply_service_host_fallback(
         host: str, service_name: str, prefer_docker_services: bool = True
     ) -> str:
-        """Apply Docker service name fallback for a specific service when running in containers."""
-        if host == "host.docker.internal":
+        """Respect explicit external endpoints before applying legacy host aliases."""
+        if service_name and os.getenv(f"USE_EXTERNAL_{service_name.upper()}") == "true":
             return host
-
-        running_in_docker = (
+        if host == "host.docker.internal" or not (
             os.path.exists("/.dockerenv") or os.getenv("DOCKER_CONTAINER") == "true"
-        )
-
-        if not running_in_docker:
+        ):
             return host
-
-        # If prefer_docker_services is False, respect user configuration
-        if not prefer_docker_services:
-            if aclaraiConfig._is_external_host(host):
-                return "host.docker.internal"
-            return host
-
-        # Handle localhost/127.0.0.1 mapping to specific service names
-        localhost_aliases = {"localhost", "127.0.0.1"}
-        if host in localhost_aliases:
-            return service_name
-
-        docker_services = {
-            "postgres",
-            "neo4j",
-            "rabbitmq",
-            "aclarai-core",
-            "vault-watcher",
-            "scheduler",
-        }
-
-        if host in docker_services:
-            return host
-
+        if prefer_docker_services and host in {"localhost", "127.0.0.1"}:
+            return service_name or host
         if aclaraiConfig._is_external_host(host):
             return "host.docker.internal"
-
         return host
 
     @staticmethod
     def _apply_host_fallback(host: str, prefer_docker_services: bool = True) -> str:
-        """Apply Docker service name fallback when running in containers."""
-        if host == "host.docker.internal":
-            return host
-
-        running_in_docker = (
-            os.path.exists("/.dockerenv") or os.getenv("DOCKER_CONTAINER") == "true"
+        """Compatibility path for callers without a named service."""
+        return aclaraiConfig._apply_service_host_fallback(
+            host, "", prefer_docker_services
         )
-
-        if not running_in_docker:
-            return host
-
-        # If prefer_docker_services is False, respect user configuration
-        if not prefer_docker_services:
-            if aclaraiConfig._is_external_host(host):
-                return "host.docker.internal"
-            return host
-
-        # Handle localhost/127.0.0.1 mapping - return as-is for now
-        # The service-specific mapping will be handled by individual calls
-        localhost_aliases = {"localhost", "127.0.0.1"}
-        if host in localhost_aliases:
-            # Return localhost for further processing by caller
-            return host
-
-        docker_services = {
-            "postgres",
-            "neo4j",
-            "rabbitmq",
-            "aclarai-core",
-            "vault-watcher",
-            "scheduler",
-        }
-
-        if host in docker_services:
-            return host
-
-        if aclaraiConfig._is_external_host(host):
-            return "host.docker.internal"
-
-        return host
 
     @staticmethod
     def _is_external_host(host: str) -> bool:

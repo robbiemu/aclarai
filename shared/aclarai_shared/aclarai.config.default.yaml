@@ -2,7 +2,7 @@ tools:
   # --- Tool Definitions ---
   # These sections define the parameters for initializing each type of tool.
   neo4j:
-    enabled: true
+    enabled: false
     retry_attempts: 3
     timeout_seconds: 30
     # URI, user, and password are read from the main `databases.neo4j` section.
@@ -39,16 +39,11 @@ tools:
               similar to the input claim. This helps determine if the claim
               is ambiguous or relies on unstated context by checking if
               very similar phrases appear in diverse contexts.
+    coverage_agent:
+      - name: EvidenceTools
     entailment_agent:
-      - name: "Neo4jQueryTool"
-        params: {} # Uses default Neo4j connection
-        metadata:
-          name: "neo4j_query_tool"
-          description: >
-            Executes Cypher queries on the knowledge graph. Use this to
-            retrieve contextual information, such as surrounding conversation
-            blocks or related concepts, to better assess entailment.
-      - name: "VectorSearchTool"
+      - name: EvidenceTools
+      - name: VectorSearchTool
         params:
           collection: "utterances" # Or another relevant collection
         metadata:

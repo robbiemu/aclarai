@@ -5,12 +5,14 @@ from Tier 3 concept files, following the architecture from
 docs/arch/on-refreshing_concept_embeddings.md
 """
 
-import hashlib
 import logging
 import time
 from pathlib import Path
 from typing import List, Optional, Tuple, TypedDict
 
+from aclarai_neo4j.legacy import queries as graph_ops
+from aclarai_obsidian import digest
+from aclarai_obsidian.legacy_blocks import concept_semantic_text
 from aclarai_shared import load_config
 from aclarai_shared.config import aclaraiConfig
 from aclarai_shared.embedding.chunking import ChunkMetadata
@@ -240,88 +242,11 @@ class ConceptEmbeddingRefreshJob:
             )
             raise
 
-    def _extract_semantic_text(self, file_content: str) -> str:
-        """
-        Extract semantic text from concept file content.
-        Removes metadata lines and anchor references as specified in
-        docs/arch/on-refreshing_concept_embeddings.md
-        Args:
-            file_content: Raw file content
-        Returns:
-            Semantic text for embedding
-        """
-        lines = file_content.splitlines()
-        semantic_lines = []
-        for line in lines:
-            # Skip metadata lines
-            if line.strip().startswith("<!-- aclarai:"):
-                continue
-            # Skip anchor references (lines starting with ^)
-            if line.strip().startswith("^"):
-                continue
-            semantic_lines.append(line)
-        semantic_text = "\n".join(semantic_lines).strip()
-        logger.debug(
-            "concept_refresh._extract_semantic_text: Extracted semantic text",
-            extra={
-                "service": "aclarai-scheduler",
-                "filename.function_name": "concept_refresh._extract_semantic_text",
-                "original_lines": len(lines),
-                "semantic_lines": len(semantic_lines),
-                "semantic_text_length": len(semantic_text),
-            },
-        )
-        return semantic_text
-
-    def _compute_hash(self, text: str) -> str:
-        """
-        Compute SHA256 hash of the given text.
-        Args:
-            text: Text to hash
-        Returns:
-            SHA256 hash as hexadecimal string
-        """
-        return hashlib.sha256(text.encode("utf-8")).hexdigest()
+    _extract_semantic_text = staticmethod(concept_semantic_text)
+    _compute_hash = staticmethod(digest)
 
     def _get_stored_embedding_hash(self, concept_name: str) -> Optional[str]:
-        """
-        Get the stored embedding hash for a concept from Neo4j.
-        Args:
-            concept_name: Name of the concept
-        Returns:
-            Stored embedding hash or None if not found
-        """
-        try:
-            with self.neo4j_manager.session() as session:
-                result = session.run(
-                    "MATCH (c:Concept {name: $name}) RETURN c.embedding_hash as hash",
-                    name=concept_name,
-                )
-                record = result.single()
-                if record and record["hash"] is not None:
-                    return str(record["hash"])  # Ensure it's a string
-                else:
-                    logger.debug(
-                        f"concept_refresh._get_stored_embedding_hash: No concept found with name: {concept_name}",
-                        extra={
-                            "service": "aclarai-scheduler",
-                            "filename.function_name": "concept_refresh._get_stored_embedding_hash",
-                            "concept_name": concept_name,
-                        },
-                    )
-                    return None
-        except Exception as e:
-            logger.error(
-                f"concept_refresh._get_stored_embedding_hash: Failed to query concept hash for {concept_name}: {str(e)}",
-                extra={
-                    "service": "aclarai-scheduler",
-                    "filename.function_name": "concept_refresh._get_stored_embedding_hash",
-                    "concept_name": concept_name,
-                    "error": str(e),
-                },
-            )
-            # Return None to force update on error
-            return None
+        return graph_ops.get_stored_embedding_hash(self.neo4j_manager, concept_name)
 
     def _update_vector_store(self, concept_name: str, embedding: List[float]):
         """
@@ -409,53 +334,7 @@ class ConceptEmbeddingRefreshJob:
             )
             raise
 
-    def _update_neo4j_metadata(self, concept_name: str, embedding_hash: str):
-        """
-        Update Neo4j concept metadata with new embedding hash and timestamp.
-        Args:
-            concept_name: Name of the concept
-            embedding_hash: New embedding hash
-        """
-        try:
-            with self.neo4j_manager.session() as session:
-                result = session.run(
-                    """
-                    MATCH (c:Concept {name: $name})
-                    SET c.embedding_hash = $hash,
-                        c.last_updated = datetime()
-                    RETURN c.name as name
-                    """,
-                    name=concept_name,
-                    hash=embedding_hash,
-                )
-                record = result.single()
-                if record:
-                    logger.info(
-                        f"concept_refresh._update_neo4j_metadata: Updated Neo4j metadata for concept: {concept_name}",
-                        extra={
-                            "service": "aclarai-scheduler",
-                            "filename.function_name": "concept_refresh._update_neo4j_metadata",
-                            "concept_name": concept_name,
-                            "embedding_hash": embedding_hash,
-                        },
-                    )
-                else:
-                    logger.warning(
-                        f"concept_refresh._update_neo4j_metadata: Concept not found in Neo4j: {concept_name}",
-                        extra={
-                            "service": "aclarai-scheduler",
-                            "filename.function_name": "concept_refresh._update_neo4j_metadata",
-                            "concept_name": concept_name,
-                        },
-                    )
-        except Exception as e:
-            logger.error(
-                f"concept_refresh._update_neo4j_metadata: Failed to update Neo4j metadata for {concept_name}: {str(e)}",
-                extra={
-                    "service": "aclarai-scheduler",
-                    "filename.function_name": "concept_refresh._update_neo4j_metadata",
-                    "concept_name": concept_name,
-                    "error": str(e),
-                },
-            )
-            raise
+    def _update_neo4j_metadata(self, concept_name: str, embedding_hash: str) -> None:
+        graph_ops.update_neo4j_metadata(
+            self.neo4j_manager, concept_name, embedding_hash
+        )

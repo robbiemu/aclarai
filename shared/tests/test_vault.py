@@ -44,3 +44,20 @@ def test_calculate_content_hash():
     assert hash1 == hash2
     # Different content should have different hash
     assert hash1 != hash3
+
+
+def test_legacy_sync_optional_version_and_trailing_text():
+    parser = BlockParser()
+    content = "One.\n  Two. <!-- aclarai:id=a -->\nLonger trailing paragraph."
+    found = parser.find_block_by_id(content, "a")
+    assert found == {
+        "aclarai_id": "a",
+        "version": 1,
+        "semantic_text": "Two.",
+        "content_hash": parser.calculate_content_hash("Two."),
+        "comment_position": content.index("<!--"),
+    }
+    assert parser.find_block_by_id(content, "other") is None
+    # Legacy sync treats a marker followed by at most ten characters as file-level.
+    short = "One.\n  Two. <!-- aclarai:id=a -->\n^a"
+    assert parser.find_block_by_id(short, "a")["semantic_text"] == "One.\n  Two."

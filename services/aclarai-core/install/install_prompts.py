@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 # Import the prompt installer from the installed aclarai_shared package
-# This assumes the workspace is set up correctly with `pip install -e shared/`
+# Use the frozen service environment and its hash-checked component wheels.
 try:
     from aclarai_shared.utils.prompt_installer import (
         install_all_default_prompts,
@@ -19,7 +19,10 @@ try:
 except ImportError as e:
     print(f"Error: Could not import aclarai_shared package: {e}", file=sys.stderr)
     print("Make sure you have installed the shared package with:", file=sys.stderr)
-    print("  pip install -e shared/", file=sys.stderr)
+    print(
+        "  Stage the legacy wheels, then use uv sync --frozen --all-packages.",
+        file=sys.stderr,
+    )
     sys.exit(1)
 
 

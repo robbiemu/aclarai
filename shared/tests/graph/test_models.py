@@ -118,21 +118,21 @@ class TestClaimAndSentenceModels:
     """Test cases for Claim and Sentence dataclasses."""
 
     def test_claim_and_sentence_classes_exist(self):
-        """Test that Claim and Sentence classes exist in the models file."""
-        models_path = os.path.join(
-            os.path.dirname(__file__), "../../aclarai_shared/graph/models.py"
+        """The public legacy import must still expose working model classes."""
+        from aclarai_shared.graph.models import (
+            Claim,
+            ClaimInput,
+            Sentence,
+            SentenceInput,
         )
-        with open(models_path, "r") as f:
-            content = f.read()
-        # Check for Claim class and its methods
-        assert "class Claim" in content
-        assert "def from_input" in content
-        assert "def to_dict" in content
-        # Check for Sentence class and its methods
-        assert "class Sentence" in content
-        # Check for expected attributes
-        assert "timestamp:" in content
-        assert "version:" in content
+
+        for model, value in (
+            (Claim, ClaimInput("text", "block")),
+            (Sentence, SentenceInput("text", "block")),
+        ):
+            node = model.from_input(value)
+            assert node.to_dict()["id"] == value.id
+            assert node.timestamp and node.version
 
     def test_dataclass_id_format_validation(self):
         """Test ID format validation patterns."""

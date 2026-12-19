@@ -1,0 +1,50 @@
+[build-system]
+requires = ["hatchling==1.33.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "aclarai"
+version = "0.2.0"
+description = "Local Hindsight and Neo4j evidence workspaces with reviewed Markdown edits."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "LGPL-3.0-only"
+license-files = ["LICENSE", "COPYING", "NOTICE"]
+authors = [{name = "aclarai contributors"}]
+keywords = ["aclarai", "knowledge-management", "evidence"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Programming Language :: Python :: 3 :: Only",
+    "Operating System :: POSIX",
+    "Operating System :: MacOS",
+    "Topic :: Text Processing",
+]
+dependencies = ["aclarai-contracts==0.2.0", "aclarai-reasoning==0.2.0", "aclarai-editor==0.2.0", "aclarai-obsidian==0.2.0", "aclarai-hindsight==0.2.0"]
+
+[project.urls]
+Homepage = "https://github.com/robbiemu/aclarai"
+Source = "https://github.com/robbiemu/aclarai"
+Issues = "https://github.com/robbiemu/aclarai/issues"
+Changelog = "https://github.com/robbiemu/aclarai/blob/main/CHANGELOG.md"
+
+[project.optional-dependencies]
+neo4j = ["aclarai-neo4j==0.2.0"]
+extraction = ["aclarai-import==0.2.0", "aclarai-claimify[contracts]==0.2.0"]
+full = ["aclarai-neo4j==0.2.0", "aclarai-import==0.2.0", "aclarai-claimify[contracts]==0.2.0"]
+hindsight = ["aclarai-hindsight==0.2.0"]
+importers = ["aclarai-import==0.2.0"]
+claimify = ["aclarai-claimify[contracts]==0.2.0"]
+test = ["pytest>=8"]
+
+[project.scripts]
+aclarai = "aclarai.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/aclarai"]
+
+[tool.hatch.build.targets.sdist]
+include = ["/src/aclarai", "/tests", "/SPENDING.md", "/estimate.example.json", "/README.md", "/CHANGELOG.md", "/LICENSE", "/COPYING", "/NOTICE", "/pyproject.toml"]
+exclude = ["**/__pycache__", "*.pyc", "**/.DS_Store"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

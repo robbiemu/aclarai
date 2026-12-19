@@ -1,5 +1,5 @@
 # aclarai UI Service - Gradio Frontend
-FROM python:3.11-slim
+FROM python:3.12-slim@sha256:d348349087e79cfc52b4a3eda389c62ff9cee8f71f01cafb9e0f4e3e7eb70c14
 
 # Set working directory
 WORKDIR /app
@@ -15,16 +15,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     && rm -rf /var/lib/apt/lists/*
 
-# Install uv, the fast Python package installer
-RUN pip install uv
-
-# Copy the entire project context into the image. This makes the root
-# pyproject.toml and all shared/service code available to the installer.
-# (Make sure you have a .dockerignore file at the root to exclude .git, etc.)
-COPY . .
-
-# Install all workspace dependencies using the root pyproject.toml, and the UI-specific dependencies from its own pyproject.toml
-RUN uv pip install --system -e ./services/aclarai-ui
+# Use the same frozen workspace and verified inputs as legacy CI.
+COPY release/locks/uv.txt /tmp/uv.txt
+RUN python -m pip install --no-cache-dir --only-binary=:all: --require-hashes -r /tmp/uv.txt
+COPY pyproject.toml uv.lock ./
+COPY release/stage.py release/revisions.json ./release/
+COPY release/vendor/ ./release/vendor/
+COPY shared/ ./shared/
+COPY services/ ./services/
+RUN python -I release/stage.py && uv sync --frozen --no-dev --no-editable --package aclarai-ui
+ENV PATH="/app/.venv/bin:$PATH"
 
 # Create a non-root user for security
 RUN useradd -m -u 1000 aclarai && chown -R aclarai:aclarai /app

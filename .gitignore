@@ -244,3 +244,8 @@ vault/concepts/
 
 # Gemini
 GEMINI.md
+
+# Local scratch and validated release inputs
+.aclarai/
+release/vendor/
+.release-inputs/

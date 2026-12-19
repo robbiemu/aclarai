@@ -10,7 +10,6 @@ from typing import Any, Dict, List, Optional, Tuple
 from llama_index.core.vector_stores.types import VectorStoreQuery
 
 from ..config import aclaraiConfig, load_config
-from ..evaluation_thresholds import should_allow_concept_linking
 from .agent import ClaimConceptLinkerAgent
 from .markdown_updater import Tier2MarkdownUpdater
 from .models import (
@@ -19,6 +18,7 @@ from .models import (
     ConceptCandidate,
 )
 from .neo4j_operations import ClaimConceptNeo4jManager
+from .stages import judge, select_candidates
 
 logger = logging.getLogger(__name__)
 
@@ -163,28 +163,6 @@ class ClaimConceptLinker:
             for claim in claims:
                 stats["claims_processed"] += 1  # Track claims processed
 
-                # Check if claim meets quality threshold for concept linking
-                # Extract evaluation scores from claim (may be None)
-                entailed_score = claim.get("entailed_score")
-                coverage_score = claim.get("coverage_score")
-                decontextualization_score = claim.get("decontextualization_score")
-
-                # Log threshold check details
-                logger.debug(
-                    f"Checking quality threshold for claim {claim.get('id', 'unknown')}",
-                    extra={
-                        "service": "aclarai",
-                        "filename.function_name": "claim_concept_linking.ClaimConceptLinker.link_claims_to_concepts",
-                        "claim_id": claim.get("id"),
-                        "entailed_score": entailed_score,
-                        "coverage_score": coverage_score,
-                        "decontextualization_score": decontextualization_score,
-                        "quality_threshold": self.config.threshold.claim_quality
-                        if self.config and self.config.threshold
-                        else None,
-                    },
-                )
-
                 # Find candidate concepts using vector search
                 candidate_concepts = self._find_candidate_concepts_vector(
                     claim, similarity_threshold
@@ -193,36 +171,16 @@ class ClaimConceptLinker:
                 for candidate in candidate_concepts:
                     pair = self._create_claim_concept_pair(claim, candidate)
                     stats["pairs_analyzed"] += 1
-                    classification = self.agent.classify_relationship(pair)
-                    if classification and classification.strength >= strength_threshold:
-                        # Apply evaluation threshold logic before creating relationship
-                        relationship_type = classification.relationship.value
-                        can_link = should_allow_concept_linking(
-                            entailed_score,
-                            coverage_score,
-                            decontextualization_score,
-                            self.config.threshold.claim_quality
-                            if self.config and self.config.threshold
-                            else 0.5,
-                            relationship_type,
-                        )
-
-                        if not can_link:
-                            logger.debug(
-                                "Skipping link creation: claim does not meet quality threshold",
-                                extra={
-                                    "service": "aclarai",
-                                    "filename.function_name": "claim_concept_linking.ClaimConceptLinker.link_claims_to_concepts",
-                                    "claim_id": claim.get("id"),
-                                    "concept_id": candidate.concept_id,
-                                    "relationship_type": relationship_type,
-                                    "quality_threshold": self.config.threshold.claim_quality
-                                    if self.config and self.config.threshold
-                                    else None,
-                                },
-                            )
-                            continue
-
+                    classification = judge(
+                        self.agent,
+                        pair,
+                        claim,
+                        strength_threshold,
+                        self.config.threshold.claim_quality
+                        if self.config and self.config.threshold
+                        else 0.5,
+                    )
+                    if classification:
                         # Convert to link result
                         link_result = self._create_link_result(pair, classification)
                         # Create Neo4j relationship
@@ -235,13 +193,13 @@ class ClaimConceptLinker:
                                 1  # For test compatibility
                             )
                             logger.debug(
-                                f"Created concept link: {claim.get('id')} -> {candidate.concept_id} ({relationship_type})",
+                                f"Created concept link: {claim.get('id')} -> {candidate.concept_id} ({classification.relation})",
                                 extra={
                                     "service": "aclarai",
                                     "filename.function_name": "claim_concept_linking.ClaimConceptLinker.link_claims_to_concepts",
                                     "claim_id": claim.get("id"),
                                     "concept_id": candidate.concept_id,
-                                    "relationship_type": relationship_type,
+                                    "relationship_type": classification.relation,
                                     "strength": classification.strength,
                                 },
                             )
@@ -303,37 +261,7 @@ class ClaimConceptLinker:
         candidates = []
         claim_text = claim["text"]
         try:
-            # Use vector store to find similar concepts
-            from llama_index.core.vector_stores.types import VectorStoreQuery
-
-            query_obj = VectorStoreQuery(query_str=claim_text, similarity_top_k=10)
-            query_result = self.vector_store.query(query_obj)
-
-            similar_concepts = []
-            if query_result.nodes and query_result.similarities:
-                for node, similarity in zip(
-                    query_result.nodes, query_result.similarities, strict=False
-                ):
-                    if similarity >= threshold:
-                        metadata = node.metadata
-                        metadata["id"] = node.node_id
-                        similar_concepts.append((metadata, similarity))
-
-            # Convert results to ConceptCandidate objects
-            for concept_metadata, similarity_score in similar_concepts:
-                candidate = ConceptCandidate(
-                    concept_id=concept_metadata.get(
-                        "concept_id", concept_metadata.get("id")
-                    ),
-                    concept_text=concept_metadata.get(
-                        "normalized_text", concept_metadata.get("text")
-                    ),
-                    similarity_score=similarity_score,
-                    source_node_id=concept_metadata.get("source_node_id"),
-                    source_node_type=concept_metadata.get("source_node_type"),
-                    aclarai_id=concept_metadata.get("aclarai_id"),
-                )
-                candidates.append(candidate)
+            candidates = select_candidates(self.vector_store, claim_text, threshold)
             logger.debug(
                 f"Found {len(candidates)} candidate concepts using vector search",
                 extra={

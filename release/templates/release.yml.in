@@ -1,0 +1,178 @@
+# Generated from the coordinated release templates in robbiemu/aclarai.
+name: Distribution
+run-name: ${{ inputs.destination || 'verify' }} · ${{ inputs.package || github.event.repository.name }} · ${{ github.ref_name }} · ${{ inputs.approved_checksums || github.sha }}
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main, 'codex/**']
+  workflow_dispatch:
+    inputs:
+      destination:
+        type: choice
+        description: Protected destination for the reviewed tag
+        default: verify
+        options: [verify, testpypi, pypi, github]
+      package:
+        required: true
+        type: choice
+        description: Select one registry project. GitHub gets the whole repository release.
+        options: [@@PACKAGES@@]
+      approved_commit:
+        description: Approved 40-character tag commit, required for publication
+        type: string
+      approved_checksums:
+        description: Approved SHA-256 of SHA256SUMS, required for publication
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: distribution-${{ github.repository }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Build and test Python ${{ matrix.python }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.11', '3.12.15', '3.13', '3.14']
+    env:
+      SOURCE_DATE_EPOCH: '1735689600'
+      PYTHONDONTWRITEBYTECODE: '1'
+      PIP_DISABLE_PIP_VERSION_CHECK: '1'
+      PIP_NO_INPUT: '1'
+      PIP_CONFIG_FILE: /dev/null
+      PYTEST_DISABLE_PLUGIN_AUTOLOAD: '1'
+    steps:
+      - uses: actions/checkout@@CHECKOUT@@
+        with:
+          path: project
+          persist-credentials: false
+@@DEPENDENCIES@@
+      - uses: actions/setup-python@@SETUP@@
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Build wheels from source distributions
+        run: |
+          set -euo pipefail
+          python -m venv "$RUNNER_TEMP/build"
+          py="$RUNNER_TEMP/build/bin/python"
+          "$py" -I -m pip install --only-binary=:all: --require-hashes -r project/.github/release/build.txt
+          mkdir wheels payload
+@@BUILD@@
+          cp payload/*.whl wheels/
+          "$py" -I -m pip download --only-binary=:all: --require-hashes --dest wheels -r project/.github/release/test.txt
+      - name: Exercise the installed packages outside the checkout
+        run: |
+          set -euo pipefail
+          python -m venv "$RUNNER_TEMP/installed"
+          source "$RUNNER_TEMP/installed/bin/activate"
+          python -I -m pip install --no-index --find-links wheels --require-hashes -r project/.github/release/test.txt
+          python -I -m pip install --no-index --find-links wheels '@@TARGET@@'
+          python -I -m pip check
+          cp -R @@PROJECT@@/tests "$RUNNER_TEMP/tests"
+          cd "$RUNNER_TEMP"
+          python -I -m pytest -q -p no:cacheprovider tests
+@@EXTRA_TESTS@@
+      - name: Assemble the release and verify reproducibility
+        if: matrix.python == '3.12.15'
+        run: |
+          set -euo pipefail
+          py="$RUNNER_TEMP/build/bin/python"
+          mkdir rebuilt
+@@REBUILD@@
+          for artifact in payload/*; do cmp "$artifact" "rebuilt/$(basename "$artifact")"; done
+@@KIT@@
+          cp project/.github/release/notes.md payload/RELEASE.md
+          cd payload
+          export LC_ALL=C
+          sha256sum * > SHA256SUMS
+          sha256sum SHA256SUMS
+      - uses: actions/upload-artifact@@UPLOAD@@
+        if: matrix.python == '3.12.15'
+        with:
+          name: candidate
+          path: payload/
+          if-no-files-found: error
+          retention-days: 7
+
+  approve-inputs:
+    name: Verify ${{ inputs.package }} for ${{ inputs.destination }} against approved tag and bytes
+    needs: verify
+    if: github.event_name == 'workflow_dispatch' && inputs.destination != 'verify'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@@DOWNLOAD@@
+        with:
+          name: candidate
+          path: payload
+      - name: Reject any other source or payload
+        env:
+          APPROVED_COMMIT: ${{ inputs.approved_commit }}
+          APPROVED_CHECKSUMS: ${{ inputs.approved_checksums }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = 'robbiemu/@@REPOSITORY@@'
+          test "$GITHUB_REF" = 'refs/tags/@@TAG@@'
+          test "$GITHUB_SHA" = "$APPROVED_COMMIT"
+          [[ "$APPROVED_CHECKSUMS" =~ ^[0-9a-f]{64}$ ]]
+          cd payload
+          printf '%s  SHA256SUMS\n' "$APPROVED_CHECKSUMS" | sha256sum -c -
+          sha256sum -c SHA256SUMS
+          find . -mindepth 1 -maxdepth 1 ! -name SHA256SUMS -printf '%f\n' | LC_ALL=C sort > ../actual
+          cut -c67- SHA256SUMS | LC_ALL=C sort > ../expected
+          cmp ../actual ../expected
+
+@@REGISTRIES@@
+  attest:
+    name: Attest the approved artifacts
+    needs: approve-inputs
+    if: inputs.destination == 'github'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: github-release
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@@DOWNLOAD@@
+        with:
+          name: candidate
+          path: payload
+      - uses: actions/attest@@ATTEST@@
+        with:
+          subject-checksums: payload/SHA256SUMS
+          create-storage-record: false
+
+  github-release:
+    name: Create a verified GitHub Release
+    needs: attest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: github-release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@@DOWNLOAD@@
+        with:
+          name: candidate
+          path: payload
+      - name: Publish assets from the existing tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          current="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)"
+          test "$current" = "$GITHUB_SHA"
+          gh release create "$GITHUB_REF_NAME" payload/* --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --prerelease --title "@@REPOSITORY@@ $GITHUB_REF_NAME beta" \
+            --notes-file payload/RELEASE.md

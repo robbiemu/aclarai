@@ -163,14 +163,10 @@ class TestEmbeddingModuleImports:
 
     def test_import_chunk_metadata(self):
         """Test importing ChunkMetadata."""
-        # Test that the chunking module file exists and contains ChunkMetadata
-        chunking_path = os.path.join(
-            os.path.dirname(__file__), "../../aclarai_shared/embedding/chunking.py"
-        )
-        assert os.path.exists(chunking_path)
-        with open(chunking_path, "r") as f:
-            content = f.read()
-            assert "class ChunkMetadata" in content
+        from aclarai_reasoning.chunking import ChunkMetadata
+        from aclarai_shared.embedding import chunking
+
+        assert chunking.ChunkMetadata is ChunkMetadata
 
     def test_import_embedding_generator(self):
         """Test importing EmbeddingGenerator."""
@@ -182,14 +178,10 @@ class TestEmbeddingModuleImports:
 
     def test_import_embedded_chunk(self):
         """Test importing EmbeddedChunk."""
-        # Test that the models module file exists and contains EmbeddedChunk
-        models_path = os.path.join(
-            os.path.dirname(__file__), "../../aclarai_shared/embedding/models.py"
-        )
-        assert os.path.exists(models_path)
-        with open(models_path, "r") as f:
-            content = f.read()
-            assert "class EmbeddedChunk" in content
+        from aclarai_reasoning.embeddings import EmbeddedChunk
+        from aclarai_shared.embedding import models
+
+        assert models.EmbeddedChunk is EmbeddedChunk
 
     def test_import_vector_store(self):
         """Test importing aclaraiVectorStore."""

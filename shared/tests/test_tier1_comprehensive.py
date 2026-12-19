@@ -2,13 +2,17 @@
 Test fixtures and golden file tests for the Tier 1 import system.
 """
 
+import csv
 import json
 import re
 import tempfile
 from pathlib import Path
+from unittest.mock import Mock
 
 from aclarai_shared.config import PathsConfig, aclaraiConfig
 from aclarai_shared.import_system import Tier1ImportSystem
+from aclarai_shared.plugin_manager import PluginManager
+from aclarai_shared.plugins.default_plugin import DefaultPlugin
 
 
 def test_various_conversation_formats():
@@ -51,34 +55,10 @@ alice: Excellent! Let's schedule a board presentation""",
         for i, (content, expected_convs) in enumerate(test_cases):
             test_file = Path(temp_dir) / f"test_{i}.txt"
             test_file.write_text(content)
-            print(f"\nTest case {i}: {content[:50]}...")
-            try:
-                output_files = system.import_file(test_file)
-                actual_convs = len(output_files)
-                print(f"  Expected conversations: {expected_convs}")
-                print(f"  Actual conversations: {actual_convs}")
-                if actual_convs == expected_convs:
-                    print("  ✓ PASS")
-                else:
-                    print("  ✗ FAIL")
-                # Print content of generated files for inspection
-                for j, output_file in enumerate(output_files):
-                    print(f"  Generated file {j + 1}:")
-                    content = output_file.read_text()
-                    print(
-                        f"    Title: {content.split('-->')[0].split('=')[1] if '-->' in content else 'N/A'}"
-                    )
-                    print(
-                        f"    Participants: {json.loads(content.split('aclarai:participants=')[1].split(' -->')[0]) if 'aclarai:participants=' in content else 'N/A'}"
-                    )
-                    print(
-                        f"    Message count: {content.split('aclarai:message_count=')[1].split(' -->')[0] if 'aclarai:message_count=' in content else 'N/A'}"
-                    )
-            except Exception as e:
-                if expected_convs == 0:
-                    print(f"  ✓ PASS (Expected error for no conversations: {e})")
-                else:
-                    print(f"  ✗ FAIL (Unexpected error: {e})")
+            output_files = system.import_file(test_file)
+            assert len(output_files) == expected_convs, f"Unexpected count in case {i}"
+            for output_file in output_files:
+                _verify_tier1_format_compliance(output_file.read_text(), test_file.name)
 
 
 def test_atomic_write_safety():
@@ -124,7 +104,7 @@ def test_filename_generation():
         output_filename = output_files[0].name
         print(f"Generated filename: {output_filename}")
         # Should start with date
-        assert output_filename.startswith("2025-")
+        assert re.match(r"^\d{4}-\d{2}-\d{2}_", output_filename)
         # Should contain source name (with special chars converted to underscores)
         assert "chat_export__2024-06-09_" in output_filename
         # Should end with .md
@@ -232,108 +212,87 @@ def test_import_log_functionality():
         )
 
 
-def test_golden_file_format_compliance():
-    """Test import system output against golden file fixtures for format compliance."""
-    fixtures_dir = (
-        Path(__file__).parent.parent.parent
-        / "tests"
-        / "fixtures"
-        / "tier1_conversion_examples"
+def _check_golden_file(system: Tier1ImportSystem, source: Path) -> None:
+    expected_file = source.parent.parent / "expected_outputs" / f"{source.stem}.md"
+    expected = expected_file.read_text(encoding="utf-8")
+    [output] = system.import_file(source)
+    actual = output.read_text(encoding="utf-8")
+    _verify_tier1_format_compliance(actual, source.name)
+    _compare_tier1_structure(actual, expected, source.name)
+    _compare_metadata_structure(
+        _extract_metadata(actual), _extract_metadata(expected), source.name
     )
-    inputs_dir = fixtures_dir / "inputs"
-    expected_dir = fixtures_dir / "expected_outputs"
-    if not fixtures_dir.exists():
-        print("⚠ Golden file fixtures not found, skipping golden file tests")
-        return
-    # Test cases with realistic expectations (some may fail due to current speaker pattern limitations)
-    test_cases = [
-        # Note: plain_text_chat.txt has speakers with spaces (Dr. Smith, Research Assistant)
-        # which current regex doesn't support, so we skip it for now
-        ("generic_tabular_export.csv", "generic_tabular_export.md"),
-        # Add other supported formats as available
-    ]
-    # Also test with a simple format we know works
-    simple_test_file = _create_simple_test_file()
+
+    def messages(text: str) -> list[str]:
+        return [
+            line
+            for line in text.splitlines()
+            if line.strip() and not line.startswith(("<!--", "^"))
+        ]
+
+    assert messages(actual) == messages(expected)
+
+
+def test_golden_file_format_compliance():
+    """Compare locally recognized speaker and ENTRY exports with tracked examples."""
+    inputs = (
+        Path(__file__).resolve().parents[2]
+        / "tests/fixtures/tier1_conversion_examples/inputs"
+    )
     with tempfile.TemporaryDirectory() as temp_dir:
-        vault_dir = Path(temp_dir) / "vault"
-        config = aclaraiConfig(
-            vault_path=str(vault_dir), paths=PathsConfig(tier1="tier1", logs="logs")
+        system = Tier1ImportSystem(aclaraiConfig(vault_path=temp_dir))
+        for filename in ("plain_text_chat.txt", "unrecognized_format.xyz"):
+            _check_golden_file(system, inputs / filename)
+
+
+def test_csv_golden_file_with_injected_completion():
+    """CSV needs an explicit converter. Exercise the fallback with a local stub."""
+    source = (
+        Path(__file__).resolve().parents[2]
+        / "tests/fixtures/tier1_conversion_examples/inputs/generic_tabular_export.csv"
+    )
+    with tempfile.TemporaryDirectory() as temp_dir:
+        config = aclaraiConfig(vault_path=temp_dir)
+        assert Tier1ImportSystem(config).import_file(source) == []
+        with source.open(encoding="utf-8", newline="") as stream:
+            rows = list(csv.DictReader(stream))
+        response = {
+            "title": "Synthetic team discussion",
+            "participants": sorted({row["user_name"] for row in rows}),
+            "messages": [
+                {"speaker": row["user_name"], "text": row["message"]} for row in rows
+            ],
+            "metadata": {"source_format": "csv"},
+        }
+        completion = Mock()
+        completion.complete.return_value.text = json.dumps(
+            {"conversations": [response]}
         )
-        system = Tier1ImportSystem(config)
-        # Test simple case first
-        print("Testing with simple conversation format...")
-        try:
-            output_files = system.import_file(simple_test_file)
-            if len(output_files) == 1:
-                actual_content = output_files[0].read_text()
-                _verify_tier1_format_compliance(actual_content, "simple_test.txt")
-                print("  ✓ Simple format compliance verified")
-            else:
-                print(
-                    f"  ⚠ Simple test generated {len(output_files)} files instead of 1"
-                )
-        except Exception as e:
-            print(f"  ✗ Simple test failed: {e}")
-        # Test fixture files
-        for input_filename, expected_filename in test_cases:
-            input_file = inputs_dir / input_filename
-            expected_file = expected_dir / expected_filename
-            if not input_file.exists() or not expected_file.exists():
-                print(f"⚠ Skipping {input_filename}: missing files")
-                continue
-            print(f"\nTesting golden file: {input_filename}")
-            try:
-                # Import the file
-                output_files = system.import_file(input_file)
-                if len(output_files) != 1:
-                    print(f"  ⚠ Expected 1 output file, got {len(output_files)}")
-                    continue
-                actual_content = output_files[0].read_text()
-                expected_content = expected_file.read_text()
-                # Compare structure and format (not literal due to random block IDs)
-                _compare_tier1_structure(
-                    actual_content, expected_content, input_filename
-                )
-                print(f"  ✓ Format compliance verified for {input_filename}")
-            except Exception as e:
-                print(f"  ✗ FAIL: {input_filename} - {e}")
+        plugins = PluginManager(fallback=DefaultPlugin(completion))
+        _check_golden_file(Tier1ImportSystem(config, plugin_manager=plugins), source)
+        completion.complete.assert_called_once()
+        assert (
+            source.read_text(encoding="utf-8") in completion.complete.call_args.args[0]
+        )
 
 
 def test_golden_file_metadata_consistency():
-    """Test that generated metadata matches expected golden file metadata patterns."""
-    fixtures_dir = (
-        Path(__file__).parent.parent.parent
-        / "tests"
-        / "fixtures"
-        / "tier1_conversion_examples"
-    )
-    if not fixtures_dir.exists():
-        print("⚠ Golden file fixtures not found, skipping metadata tests")
-        return
-    # Create a simple test to verify metadata structure
-    simple_test_file = _create_simple_test_file()
+    """Verify metadata and block structure on a known conversation."""
     with tempfile.TemporaryDirectory() as temp_dir:
-        vault_dir = Path(temp_dir) / "vault"
-        config = aclaraiConfig(
-            vault_path=str(vault_dir), paths=PathsConfig(tier1="tier1", logs="logs")
+        source = _create_simple_test_file(Path(temp_dir))
+        system = Tier1ImportSystem(
+            aclaraiConfig(vault_path=str(Path(temp_dir) / "vault"))
         )
-        system = Tier1ImportSystem(config)
-        print("Testing metadata consistency with simple format...")
-        try:
-            output_files = system.import_file(simple_test_file)
-            if len(output_files) == 1:
-                actual_content = output_files[0].read_text()
-                # Extract and verify metadata structure
-                actual_metadata = _extract_metadata(actual_content)
-                _verify_metadata_structure(actual_metadata, "simple_test.txt")
-                print("  ✓ Metadata structure verified")
-            else:
-                print(f"  ⚠ Expected 1 output file, got {len(output_files)}")
-        except Exception as e:
-            print(f"  ✗ Metadata test failed: {e}")
+        [output] = system.import_file(source)
+        actual = output.read_text(encoding="utf-8")
+        _verify_tier1_format_compliance(actual, source.name)
+        metadata = _extract_metadata(actual)
+        _verify_metadata_structure(metadata, source.name)
+        assert metadata["message_count"] == 6
+        assert metadata["participants"] == ["alice", "bob"]
 
 
-def _create_simple_test_file() -> Path:
+def _create_simple_test_file(directory: Path) -> Path:
     """Create a simple test file that works with current pattern matching."""
     content = """alice: Hello, how are you today?
 bob: I'm doing great, thanks for asking!
@@ -341,7 +300,7 @@ alice: Let's discuss our project status.
 bob: Sure! I've completed the initial phase.
 alice: Excellent work! What's next?
 bob: I'll move on to the testing phase."""
-    test_file = Path("/tmp") / "golden_test_simple.txt"
+    test_file = directory / "golden_test_simple.txt"
     test_file.write_text(content)
     return test_file
 
@@ -513,6 +472,7 @@ if __name__ == "__main__":
     print("\n" + "=" * 50)
     print("\n=== Golden File Tests ===")
     test_golden_file_format_compliance()
+    test_csv_golden_file_with_injected_completion()
     print("\n" + "=" * 30)
     test_golden_file_metadata_consistency()
     print("\n=== All tests completed! ===")

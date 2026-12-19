@@ -1,22 +1,28 @@
-"""
-Data models for the Claimify pipeline.
-Defines the core data structures used throughout the Selection → Disambiguation → Decomposition
-pipeline, including input/output types and configuration models.
-"""
+"""Dataclass constructors retained for legacy services and positional callers."""
 
-import logging
 from dataclasses import dataclass, field
-from enum import Enum
 from typing import List, Optional
 
-logger = logging.getLogger(__name__)
+from aclarai_claimify.data_models import (
+    CandidateCriteria,
+    ContextWindow,
+    DecompositionView,
+    NodeType,
+    ResultView,
+    StageModels,
+)
 
-
-class NodeType(str, Enum):
-    """Types of nodes that can be created from processed content."""
-
-    CLAIM = "Claim"
-    SENTENCE = "Sentence"
+__all__ = [
+    "NodeType",
+    "ClaimifyConfig",
+    "ClaimifyContext",
+    "SentenceChunk",
+    "ClaimCandidate",
+    "SelectionResult",
+    "DisambiguationResult",
+    "DecompositionResult",
+    "ClaimifyResult",
+]
 
 
 @dataclass
@@ -34,7 +40,7 @@ class SentenceChunk:
 
 
 @dataclass
-class ClaimifyContext:
+class ClaimifyContext(ContextWindow):
     """
     Context window for Claimify processing.
     Contains preceding and following sentences to provide context
@@ -48,11 +54,6 @@ class ClaimifyContext:
     following_sentences: List[SentenceChunk] = field(
         default_factory=list
     )  # f sentences
-
-    @property
-    def context_window_size(self) -> tuple[int, int]:
-        """Returns (p, f) context window size."""
-        return len(self.preceding_sentences), len(self.following_sentences)
 
 
 @dataclass
@@ -79,7 +80,7 @@ class DisambiguationResult:
 
 
 @dataclass
-class ClaimCandidate:
+class ClaimCandidate(CandidateCriteria):
     """A candidate claim from the Decomposition stage."""
 
     text: str
@@ -89,38 +90,18 @@ class ClaimCandidate:
     confidence: Optional[float] = None
     reasoning: Optional[str] = None
 
-    @property
-    def passes_criteria(self) -> bool:
-        """Check if the claim meets all Claimify criteria."""
-        return self.is_atomic and self.is_self_contained and self.is_verifiable
-
-    @property
-    def node_type(self) -> NodeType:
-        """Determine the appropriate node type for this candidate."""
-        return NodeType.CLAIM if self.passes_criteria else NodeType.SENTENCE
-
 
 @dataclass
-class DecompositionResult:
+class DecompositionResult(DecompositionView):
     """Result of the Decomposition stage."""
 
     original_text: str
     claim_candidates: List[ClaimCandidate] = field(default_factory=list)
     processing_time: Optional[float] = None
 
-    @property
-    def valid_claims(self) -> List[ClaimCandidate]:
-        """Get candidates that pass Claimify criteria."""
-        return [claim for claim in self.claim_candidates if claim.passes_criteria]
-
-    @property
-    def sentence_nodes(self) -> List[ClaimCandidate]:
-        """Get candidates that should become Sentence nodes."""
-        return [claim for claim in self.claim_candidates if not claim.passes_criteria]
-
 
 @dataclass
-class ClaimifyResult:
+class ClaimifyResult(ResultView):
     """Complete result of processing a sentence through the Claimify pipeline."""
 
     original_chunk: SentenceChunk
@@ -131,28 +112,9 @@ class ClaimifyResult:
     total_processing_time: Optional[float] = None
     errors: List[str] = field(default_factory=list)
 
-    @property
-    def was_processed(self) -> bool:
-        """Check if the sentence was selected for processing."""
-        return self.selection_result is not None and self.selection_result.is_selected
-
-    @property
-    def final_claims(self) -> List[ClaimCandidate]:
-        """Get the final valid claims from this processing."""
-        if self.decomposition_result:
-            return self.decomposition_result.valid_claims
-        return []
-
-    @property
-    def final_sentences(self) -> List[ClaimCandidate]:
-        """Get candidates that should become Sentence nodes."""
-        if self.decomposition_result:
-            return self.decomposition_result.sentence_nodes
-        return []
-
 
 @dataclass
-class ClaimifyConfig:
+class ClaimifyConfig(StageModels):
     """Configuration for the Claimify pipeline."""
 
     # Context window parameters
@@ -176,12 +138,3 @@ class ClaimifyConfig:
     log_decisions: bool = True
     log_transformations: bool = True
     log_timing: bool = True
-
-    def get_model_for_stage(self, stage: str) -> str:
-        """Get the configured model for a specific pipeline stage."""
-        stage_models = {
-            "selection": self.selection_model,
-            "disambiguation": self.disambiguation_model,
-            "decomposition": self.decomposition_model,
-        }
-        return stage_models.get(stage) or self.default_model

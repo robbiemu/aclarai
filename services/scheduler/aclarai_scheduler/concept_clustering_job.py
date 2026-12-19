@@ -5,16 +5,25 @@ thematic clusters using their embeddings, following the architecture from
 docs/arch/on-concepts.md and docs/arch/on-vector_stores.md.
 """
 
+from __future__ import annotations
+
 import logging
 import time
-from typing import Dict, List, Optional, Set, Tuple, TypedDict
+from typing import TYPE_CHECKING, Dict, List, Optional, Tuple, TypedDict
 
-import numpy as np
+from aclarai_neo4j.legacy import queries as graph_ops
+from aclarai_reasoning.clustering import (
+    ClusterAssignment,
+    cluster_concepts,
+    embedding_matrix,
+)
 from aclarai_shared import load_config
 from aclarai_shared.config import ConceptClusteringJobConfig, aclaraiConfig
-from aclarai_shared.embedding.storage import aclaraiVectorStore
 from aclarai_shared.graph.neo4j_manager import Neo4jGraphManager
-from sklearn.cluster import DBSCAN, AgglomerativeClustering
+
+if TYPE_CHECKING:
+    import numpy as np
+    from aclarai_shared.embedding.storage import aclaraiVectorStore
 
 logger = logging.getLogger(__name__)
 
@@ -30,39 +39,6 @@ class ConceptClusteringJobStats(TypedDict):
     cache_updated: bool
     duration: float
     error_details: List[str]
-
-
-class ClusterAssignment:
-    """Represents cluster assignments for concepts."""
-
-    def __init__(self):
-        self.concept_to_cluster: Dict[str, int] = {}
-        self.cluster_to_concepts: Dict[int, List[str]] = {}
-        self.outliers: Set[str] = set()
-        self.cluster_counter = 0
-
-    def add_cluster(self, concept_ids: List[str]) -> int:
-        """Add a new cluster with the given concept IDs."""
-        cluster_id = self.cluster_counter
-        self.cluster_counter += 1
-
-        self.cluster_to_concepts[cluster_id] = concept_ids
-        for concept_id in concept_ids:
-            self.concept_to_cluster[concept_id] = cluster_id
-
-        return cluster_id
-
-    def add_outlier(self, concept_id: str):
-        """Mark a concept as an outlier."""
-        self.outliers.add(concept_id)
-
-    def get_cluster_assignments(self) -> Dict[str, int]:
-        """Get mapping of concept_id to cluster_id."""
-        return self.concept_to_cluster.copy()
-
-    def get_clusters(self) -> Dict[int, List[str]]:
-        """Get mapping of cluster_id to list of concept_ids."""
-        return self.cluster_to_concepts.copy()
 
 
 class ConceptClusteringJob:
@@ -86,7 +62,11 @@ class ConceptClusteringJob:
         """Initialize concept clustering job."""
         self.config = config or load_config(validate=True)
         self.neo4j_manager = neo4j_manager or Neo4jGraphManager(self.config)
-        self.vector_store = vector_store or aclaraiVectorStore(self.config)
+        if vector_store is None:
+            from aclarai_shared.embedding.storage import aclaraiVectorStore
+
+            vector_store = aclaraiVectorStore(self.config)
+        self.vector_store = vector_store
 
         # Get job-specific configuration
         self.job_config: ConceptClusteringJobConfig = (
@@ -98,250 +78,37 @@ class ConceptClusteringJob:
         self._cache_timestamp: Optional[float] = None
 
     def _get_concept_data(self) -> List[Tuple[str, str]]:
-        """
-        Retrieve all canonical concepts from Neo4j.
-
-        Returns:
-            List of tuples containing (concept_id, concept_name)
-        """
-        query = """
-        MATCH (c:Concept)
-        RETURN c.text as name
-        ORDER BY c.text
-        """
-
         try:
-            result = self.neo4j_manager.execute_query(query)
-
-            if result:
-                concepts = [(record["name"], record["name"]) for record in result]
-                logger.info(
-                    f"concept_clustering_job._get_concept_data: Retrieved {len(concepts)} concepts from Neo4j",
-                    extra={
-                        "service": "aclarai-scheduler",
-                        "filename.function_name": "concept_clustering_job._get_concept_data",
-                        "concepts_count": len(concepts),
-                    },
-                )
-                return concepts
-            else:
-                logger.warning(
-                    "concept_clustering_job._get_concept_data: No concepts found in Neo4j",
-                    extra={
-                        "service": "aclarai-scheduler",
-                        "filename.function_name": "concept_clustering_job._get_concept_data",
-                    },
-                )
-                return []
-
-        except Exception as e:
-            logger.error(
-                f"concept_clustering_job._get_concept_data: Failed to retrieve concepts from Neo4j: {e}",
-                exc_info=True,
-                extra={
-                    "service": "aclarai-scheduler",
-                    "filename.function_name": "concept_clustering_job._get_concept_data",
-                    "error": str(e),
-                },
-            )
+            return graph_ops.concepts_for_clustering(self.neo4j_manager)
+        except Exception:
+            logger.exception("Could not retrieve concepts for clustering")
             return []
 
     def _get_concept_embeddings(
         self, concept_names: List[str]
     ) -> Tuple[np.ndarray, List[str]]:
-        """
-        Retrieve embeddings for the given concepts from the vector store using bulk retrieval.
-
-        This method uses the efficient `get_embeddings_for_concepts` method which performs
-        a single database query to retrieve all embeddings, avoiding the N+1 query problem
-        that would occur if similarity_search was used in a loop for each concept.
-
-        Args:
-            concept_names: List of concept names to get embeddings for
-
-        Returns:
-            Tuple of (embeddings_matrix, valid_concept_names) where the order
-            of embeddings in the matrix corresponds to the order of names.
-        """
-        if not concept_names:
-            return np.array([]), []
-
-        # Use the new, efficient method to get all embeddings in one call
-        embeddings_map = self.vector_store.get_embeddings_for_concepts(concept_names)
-
-        if not embeddings_map:
-            logger.warning(
-                "concept_clustering_job._get_concept_embeddings: No valid embeddings retrieved for any concepts.",
-                extra={
-                    "service": "aclarai-scheduler",
-                    "filename.function_name": "concept_clustering_job._get_concept_embeddings",
-                },
-            )
-            return np.array([]), []
-
-        # Ensure the order of embeddings matches the order of concept_names
-        # for consistent input into the clustering algorithm.
-        valid_concepts = []
-        embeddings_list = []
-        for name in concept_names:
-            if name in embeddings_map:
-                valid_concepts.append(name)
-                embeddings_list.append(embeddings_map[name])
-
-        if not embeddings_list:
-            logger.warning(
-                "concept_clustering_job._get_concept_embeddings: No embeddings found for the provided list of concepts.",
-                extra={
-                    "service": "aclarai-scheduler",
-                    "filename.function_name": "concept_clustering_job._get_concept_embeddings",
-                },
-            )
-            return np.array([]), []
-
-        embeddings_matrix = np.array(embeddings_list, dtype=np.float32)
-        logger.info(
-            f"concept_clustering_job._get_concept_embeddings: Retrieved embeddings for {len(valid_concepts)} concepts",
-            extra={
-                "service": "aclarai-scheduler",
-                "filename.function_name": "concept_clustering_job._get_concept_embeddings",
-                "valid_concepts_count": len(valid_concepts),
-                "embedding_dimension": embeddings_matrix.shape[1],
-            },
+        vectors = (
+            self.vector_store.get_embeddings_for_concepts(concept_names)
+            if concept_names
+            else {}
         )
-        return embeddings_matrix, valid_concepts
+        return embedding_matrix(concept_names, vectors or {})
 
     def _perform_clustering(
         self, embeddings: np.ndarray, concept_names: List[str]
     ) -> ClusterAssignment:
-        """
-        Perform clustering on concept embeddings using the configured algorithm.
-
-        Args:
-            embeddings: Matrix of concept embeddings
-            concept_names: List of concept names corresponding to embeddings
-
-        Returns:
-            ClusterAssignment object with cluster assignments
-        """
-        cluster_assignment = ClusterAssignment()
-
-        if len(embeddings) == 0:
-            logger.warning(
-                "concept_clustering_job._perform_clustering: No embeddings provided for clustering",
-                extra={
-                    "service": "aclarai-scheduler",
-                    "filename.function_name": "concept_clustering_job._perform_clustering",
-                },
-            )
-            return cluster_assignment
-
         try:
-            if self.job_config.algorithm.lower() == "dbscan":
-                # Use DBSCAN clustering
-                # Convert similarity threshold to distance for DBSCAN
-                eps = 1.0 - self.job_config.similarity_threshold
-                clustering = DBSCAN(
-                    eps=eps, min_samples=self.job_config.min_concepts, metric="cosine"
-                )
-                labels = clustering.fit_predict(embeddings)
-
-            elif self.job_config.algorithm.lower() == "hierarchical":
-                # Use Agglomerative clustering
-                # Calculate number of clusters dynamically based on similarity threshold
-                n_concepts = len(embeddings)
-                # Start with a reasonable number of clusters
-                n_clusters = max(
-                    2, min(n_concepts // self.job_config.min_concepts, n_concepts // 2)
-                )
-
-                clustering = AgglomerativeClustering(
-                    n_clusters=n_clusters, metric="cosine", linkage="average"
-                )
-                labels = clustering.fit_predict(embeddings)
-
-            else:
-                raise ValueError(
-                    f"Unsupported clustering algorithm: {self.job_config.algorithm}"
-                )
-
-            logger.info(
-                f"concept_clustering_job._perform_clustering: Clustering completed using {self.job_config.algorithm}",
-                extra={
-                    "service": "aclarai-scheduler",
-                    "filename.function_name": "concept_clustering_job._perform_clustering",
-                    "algorithm": self.job_config.algorithm,
-                    "n_concepts": len(concept_names),
-                    "unique_labels": len(set(labels)),
-                },
+            return cluster_concepts(
+                embeddings,
+                concept_names,
+                algorithm=self.job_config.algorithm,
+                similarity_threshold=self.job_config.similarity_threshold,
+                min_concepts=self.job_config.min_concepts,
+                max_concepts=self.job_config.max_concepts,
             )
-
-            # Process clustering results
-            cluster_map: Dict[int, List[str]] = {}
-            outliers = []
-
-            for i, label in enumerate(labels):
-                concept_name = concept_names[i]
-
-                if label == -1:  # Outlier in DBSCAN
-                    outliers.append(concept_name)
-                else:
-                    if label not in cluster_map:
-                        cluster_map[label] = []
-                    cluster_map[label].append(concept_name)
-
-            # Apply size filters and create final cluster assignments
-            for label, concepts in cluster_map.items():
-                cluster_size = len(concepts)
-
-                # Apply min/max constraints
-                if cluster_size < self.job_config.min_concepts:
-                    # Too small, treat as outliers
-                    outliers.extend(concepts)
-                elif cluster_size > self.job_config.max_concepts:
-                    # Too large, might need to split or just keep as is
-                    # For now, we'll keep large clusters but log a warning
-                    logger.warning(
-                        f"concept_clustering_job._perform_clustering: Cluster {label} exceeds max_concepts ({cluster_size} > {self.job_config.max_concepts})",
-                        extra={
-                            "service": "aclarai-scheduler",
-                            "filename.function_name": "concept_clustering_job._perform_clustering",
-                            "cluster_label": label,
-                            "cluster_size": cluster_size,
-                            "max_concepts": self.job_config.max_concepts,
-                        },
-                    )
-                    cluster_assignment.add_cluster(concepts)
-                else:
-                    # Good size, add to clusters
-                    cluster_assignment.add_cluster(concepts)
-
-            # Add outliers
-            for outlier in outliers:
-                cluster_assignment.add_outlier(outlier)
-
-            logger.info(
-                f"concept_clustering_job._perform_clustering: Clustering completed with {len(cluster_assignment.get_clusters())} clusters and {len(outliers)} outliers",
-                extra={
-                    "service": "aclarai-scheduler",
-                    "filename.function_name": "concept_clustering_job._perform_clustering",
-                    "clusters_count": len(cluster_assignment.get_clusters()),
-                    "outliers_count": len(outliers),
-                },
-            )
-
-            return cluster_assignment
-
-        except Exception as e:
-            logger.error(
-                f"concept_clustering_job._perform_clustering: Clustering failed: {e}",
-                exc_info=True,
-                extra={
-                    "service": "aclarai-scheduler",
-                    "filename.function_name": "concept_clustering_job._perform_clustering",
-                    "error": str(e),
-                },
-            )
-            return cluster_assignment
+        except Exception:
+            logger.exception("Concept clustering failed")
+            return ClusterAssignment()
 
     def _update_cache(self, cluster_assignment: ClusterAssignment) -> bool:
         """

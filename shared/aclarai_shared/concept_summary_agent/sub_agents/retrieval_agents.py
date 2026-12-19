@@ -1,39 +1,33 @@
-import logging
-from typing import Any, Callable, List, Optional, Union
+"""Create a retrieval agent only when the legacy LlamaIndex tools are selected."""
 
-from llama_index.core.agent.workflow import FunctionAgent
-from llama_index.core.tools import BaseTool
-from llama_index.llms.openai import OpenAI  # or the LLM class you're using
+from __future__ import annotations
+
+import logging
+from typing import TYPE_CHECKING, Any, Callable
+
+if TYPE_CHECKING:
+    from llama_index.core.agent.workflow import FunctionAgent
+    from llama_index.core.tools import BaseTool
+    from llama_index.llms.openai import OpenAI
 
 logger = logging.getLogger(__name__)
 
 
 def create_retrieval_agent(
-    tools: List[Union[BaseTool, Callable[..., Any]]],
+    tools: list[BaseTool | Callable[..., Any]],
     llm: OpenAI,
     system_prompt: str,
     verbose: bool = False,
-) -> Optional[FunctionAgent]:
-    """
-    Create a FunctionAgent for retrieval tasks.
-
-    Args:
-      tools: List of tool objects for the agent
-      llm: LLM instance (e.g. OpenAI) implementing BaseLLM
-      system_prompt: Instructions guiding the agent’s behavior
-      verbose: Whether to enable debug logging
-
-    Returns:
-      A configured FunctionAgent, or None on failure
-    """
+) -> FunctionAgent | None:
+    # A model without any retrieval capability could invent claims or links.
+    if not tools:
+        return None
     try:
+        from llama_index.core.agent.workflow import FunctionAgent
+
         return FunctionAgent(
-            tools=tools,
-            llm=llm,
-            system_prompt=system_prompt,
-            verbose=verbose,
+            tools=tools, llm=llm, system_prompt=system_prompt, verbose=verbose
         )
-    except Exception as e:
-        logger = logging.getLogger(__name__)
-        logger.error(f"Failed to create retrieval agent: {e}", exc_info=True)
+    except Exception:
+        logger.error("Failed to create retrieval agent")
         return None

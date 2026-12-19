@@ -1,0 +1,311 @@
+# Generated from the coordinated release templates in robbiemu/aclarai.
+name: Distribution
+run-name: ${{ inputs.destination || 'verify' }} · ${{ inputs.package || github.event.repository.name }} · ${{ github.ref_name }} · ${{ inputs.approved_checksums || github.sha }}
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main, 'codex/**']
+  workflow_dispatch:
+    inputs:
+      destination:
+        type: choice
+        description: Protected destination for the reviewed tag
+        default: verify
+        options: [verify, testpypi, pypi, github]
+      package:
+        required: true
+        type: choice
+        description: Select one registry project. GitHub gets the whole repository release.
+        options: [aclarai]
+      approved_commit:
+        description: Approved 40-character tag commit, required for publication
+        type: string
+      approved_checksums:
+        description: Approved SHA-256 of SHA256SUMS, required for publication
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: distribution-${{ github.repository }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Build and test Python ${{ matrix.python }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.11', '3.12.15', '3.13', '3.14']
+    env:
+      SOURCE_DATE_EPOCH: '1735689600'
+      PYTHONDONTWRITEBYTECODE: '1'
+      PIP_DISABLE_PIP_VERSION_CHECK: '1'
+      PIP_NO_INPUT: '1'
+      PIP_CONFIG_FILE: /dev/null
+      PYTEST_DISABLE_PLUGIN_AUTOLOAD: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          path: project
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          repository: robbiemu/aclarai-contracts
+          ref: e477c9e232e30499460f80d9aa61bd8ac0b008fc
+          path: inputs/aclarai-contracts
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          repository: robbiemu/aclarai-import
+          ref: 2921bd3585c9bbbd5fa51d69802ecd1fac7f945e
+          path: inputs/aclarai-import
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          repository: robbiemu/aclarai_claimify
+          ref: c5b3871e667afac4a547dcb9a69cf72edac37cb7
+          path: inputs/aclarai-claimify
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          repository: robbiemu/aclarai-reasoning
+          ref: fa53a005e14ef95232685e863d65bacedb5c9e55
+          path: inputs/aclarai-reasoning
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          repository: robbiemu/aclarai-hindsight
+          ref: ac2294baa182e19ca25dccf8a445858c63e60b5e
+          path: inputs/aclarai-hindsight
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          repository: robbiemu/aclarai-neo4j
+          ref: 45ea79905363c138e7ee9c9d4eda42359d4c14fd
+          path: inputs/aclarai-neo4j
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          repository: robbiemu/aclarai-obsidian
+          ref: 1c5bc009afc039d4c5d8099c0eaa589f30a785e3
+          path: inputs/aclarai-obsidian
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          repository: robbiemu/aclarai-editor
+          ref: 74f47c59cb8ffe3c8d81905775ae11295502a650
+          path: inputs/aclarai-editor
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Build wheels from source distributions
+        run: |
+          set -euo pipefail
+          python -m venv "$RUNNER_TEMP/build"
+          py="$RUNNER_TEMP/build/bin/python"
+          "$py" -I -m pip install --only-binary=:all: --require-hashes -r project/.github/release/build.txt
+          mkdir wheels payload
+          "$py" -I -m build --no-isolation -o wheels inputs/aclarai-contracts
+          "$py" -I -m build --no-isolation -o wheels inputs/aclarai-import
+          "$py" -I -m build --no-isolation -o wheels inputs/aclarai-claimify
+          "$py" -I -m build --no-isolation -o wheels inputs/aclarai-reasoning
+          "$py" -I -m build --no-isolation -o wheels inputs/aclarai-hindsight
+          "$py" -I -m build --no-isolation -o wheels inputs/aclarai-neo4j
+          "$py" -I -m build --no-isolation -o wheels inputs/aclarai-obsidian
+          "$py" -I -m build --no-isolation -o wheels inputs/aclarai-editor
+          "$py" -I -m build --no-isolation -o wheels inputs/aclarai-hindsight/server
+          "$py" -I -m build --no-isolation -o payload project/components
+          cp payload/*.whl wheels/
+          "$py" -I -m pip download --only-binary=:all: --require-hashes --dest wheels -r project/.github/release/test.txt
+      - name: Exercise the installed packages outside the checkout
+        run: |
+          set -euo pipefail
+          python -m venv "$RUNNER_TEMP/installed"
+          source "$RUNNER_TEMP/installed/bin/activate"
+          python -I -m pip install --no-index --find-links wheels --require-hashes -r project/.github/release/test.txt
+          python -I -m pip install --no-index --find-links wheels 'aclarai==0.2.0'
+          python -I -m pip check
+          cp -R project/components/tests "$RUNNER_TEMP/tests"
+          cd "$RUNNER_TEMP"
+          python -I -m pytest -q -p no:cacheprovider tests
+      - name: Check all profiles through the local index
+        run: |
+          python -I -B project/release/smoke.py --wheel-dir wheels
+          cp payload/*.tar.gz wheels/
+          "$RUNNER_TEMP/build/bin/python" -I -B project/release/validate.py --directory wheels --check-revisions
+          source "$RUNNER_TEMP/installed/bin/activate"
+          python -I -m pip install --no-index --find-links wheels 'aclarai[full]'
+          python -I -m pip check
+          cd "$RUNNER_TEMP"
+          python -I -m pytest -q -p no:cacheprovider tests/test_raw_extraction.py
+      - name: Assemble the release and verify reproducibility
+        if: matrix.python == '3.12.15'
+        run: |
+          set -euo pipefail
+          py="$RUNNER_TEMP/build/bin/python"
+          mkdir rebuilt
+          "$py" -I -m build --no-isolation -o rebuilt project/components
+          for artifact in payload/*; do cmp "$artifact" "rebuilt/$(basename "$artifact")"; done
+          python -I -B project/release/check_hindsight.py --disposable --wheels wheels
+          python -I project/release/bundle.py fetch --cache cache
+          python -I project/release/bundle.py assemble --cache cache --wheels wheels --output payload --commit "$GITHUB_SHA"
+          python -I -m zipfile -e payload/*-offline.zip "$RUNNER_TEMP/kit"
+          python -I -B "$RUNNER_TEMP/kit/verify.py"
+          python -I -B project/release/smoke.py --kit "$RUNNER_TEMP/kit"
+          cp project/.github/release/notes.md payload/RELEASE.md
+          cd payload
+          export LC_ALL=C
+          sha256sum * > SHA256SUMS
+          sha256sum SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        if: matrix.python == '3.12.15'
+        with:
+          name: candidate
+          path: payload/
+          if-no-files-found: error
+          retention-days: 7
+
+  approve-inputs:
+    name: Verify ${{ inputs.package }} for ${{ inputs.destination }} against approved tag and bytes
+    needs: verify
+    if: github.event_name == 'workflow_dispatch' && inputs.destination != 'verify'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: candidate
+          path: payload
+      - name: Reject any other source or payload
+        env:
+          APPROVED_COMMIT: ${{ inputs.approved_commit }}
+          APPROVED_CHECKSUMS: ${{ inputs.approved_checksums }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = 'robbiemu/aclarai'
+          test "$GITHUB_REF" = 'refs/tags/v0.2.0'
+          test "$GITHUB_SHA" = "$APPROVED_COMMIT"
+          [[ "$APPROVED_CHECKSUMS" =~ ^[0-9a-f]{64}$ ]]
+          cd payload
+          printf '%s  SHA256SUMS\n' "$APPROVED_CHECKSUMS" | sha256sum -c -
+          sha256sum -c SHA256SUMS
+          find . -mindepth 1 -maxdepth 1 ! -name SHA256SUMS -printf '%f\n' | LC_ALL=C sort > ../actual
+          cut -c67- SHA256SUMS | LC_ALL=C sort > ../expected
+          cmp ../actual ../expected
+
+# Isolated upload jobs never check out or execute release sources.
+  testpypi:
+    name: Publish ${{ inputs.package }} to testpypi
+    needs: approve-inputs
+    if: inputs.destination == 'testpypi'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: testpypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: candidate
+          path: payload
+      - name: Select only the reviewed wheel and source archive
+        env:
+          PACKAGE: ${{ inputs.package }}
+        run: |
+          set -euo pipefail
+          mkdir dist
+          case "$PACKAGE" in
+            aclarai) cp payload/aclarai-0.2.0-py3-none-any.whl payload/aclarai-0.2.0.tar.gz dist/ ;;
+            *) exit 1 ;;
+          esac
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3
+        with:
+          packages-dir: dist/
+          attestations: true
+          skip-existing: false
+          repository-url: https://test.pypi.org/legacy/
+
+# Isolated upload jobs never check out or execute release sources.
+  pypi:
+    name: Publish ${{ inputs.package }} to pypi
+    needs: approve-inputs
+    if: inputs.destination == 'pypi'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: candidate
+          path: payload
+      - name: Select only the reviewed wheel and source archive
+        env:
+          PACKAGE: ${{ inputs.package }}
+        run: |
+          set -euo pipefail
+          mkdir dist
+          case "$PACKAGE" in
+            aclarai) cp payload/aclarai-0.2.0-py3-none-any.whl payload/aclarai-0.2.0.tar.gz dist/ ;;
+            *) exit 1 ;;
+          esac
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3
+        with:
+          packages-dir: dist/
+          attestations: true
+          skip-existing: false
+          repository-url: https://upload.pypi.org/legacy/
+
+  attest:
+    name: Attest the approved artifacts
+    needs: approve-inputs
+    if: inputs.destination == 'github'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: github-release
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: candidate
+          path: payload
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6  # v4.2.2
+        with:
+          subject-checksums: payload/SHA256SUMS
+          create-storage-record: false
+
+  github-release:
+    name: Create a verified GitHub Release
+    needs: attest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: github-release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: candidate
+          path: payload
+      - name: Publish assets from the existing tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          current="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)"
+          test "$current" = "$GITHUB_SHA"
+          gh release create "$GITHUB_REF_NAME" payload/* --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --prerelease --title "aclarai $GITHUB_REF_NAME beta" \
+            --notes-file payload/RELEASE.md

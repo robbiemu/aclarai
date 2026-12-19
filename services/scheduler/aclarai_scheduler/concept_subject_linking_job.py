@@ -7,11 +7,13 @@ docs/arch/on-writing_vault_documents.md.
 """
 
 import logging
-import re
 import time
 from pathlib import Path
 from typing import Dict, List, Optional, TypedDict
 
+from aclarai_editor.legacy_markdown import add_subject_footer, increment_versions
+from aclarai_neo4j.legacy import queries as graph_ops
+from aclarai_obsidian.legacy_blocks import concept_name as read_concept_name
 from aclarai_shared import load_config
 from aclarai_shared.config import ConceptSubjectLinkingJobConfig, aclaraiConfig
 from aclarai_shared.graph.neo4j_manager import Neo4jGraphManager
@@ -112,58 +114,10 @@ class ConceptSubjectLinkingJob:
             return None
 
     def _get_subject_name_by_cluster_id(self, cluster_id: int) -> Optional[str]:
-        """
-        Get the subject name for a given cluster ID by querying Neo4j.
-
-        Args:
-            cluster_id: The cluster ID to look up
-
-        Returns:
-            Subject name or None if not found
-        """
         try:
-            # Query Neo4j for subject with this cluster_id
-            query = """
-            MATCH (s:Subject {cluster_id: $cluster_id})
-            RETURN s.name as name
-            LIMIT 1
-            """
-            result = self.neo4j_manager.execute_query(query, {"cluster_id": cluster_id})
-
-            if result and len(result) > 0:
-                subject_name: str = result[0]["name"]
-                logger.debug(
-                    f"concept_subject_linking_job._get_subject_name_by_cluster_id: Found subject {subject_name} for cluster {cluster_id}",
-                    extra={
-                        "service": "aclarai-scheduler",
-                        "filename.function_name": "concept_subject_linking_job._get_subject_name_by_cluster_id",
-                        "cluster_id": cluster_id,
-                        "subject_name": subject_name,
-                    },
-                )
-                return subject_name
-            else:
-                logger.warning(
-                    f"concept_subject_linking_job._get_subject_name_by_cluster_id: No subject found for cluster {cluster_id}",
-                    extra={
-                        "service": "aclarai-scheduler",
-                        "filename.function_name": "concept_subject_linking_job._get_subject_name_by_cluster_id",
-                        "cluster_id": cluster_id,
-                    },
-                )
-                return None
-
-        except Exception as e:
-            logger.error(
-                f"concept_subject_linking_job._get_subject_name_by_cluster_id: Failed to get subject name for cluster {cluster_id}: {e}",
-                exc_info=True,
-                extra={
-                    "service": "aclarai-scheduler",
-                    "filename.function_name": "concept_subject_linking_job._get_subject_name_by_cluster_id",
-                    "cluster_id": cluster_id,
-                    "error": str(e),
-                },
-            )
+            return graph_ops.subject_name_for_cluster(self.neo4j_manager, cluster_id)
+        except Exception:
+            logger.exception("Could not find the subject for cluster %s", cluster_id)
             return None
 
     def _get_concept_files(self) -> List[Path]:
@@ -209,253 +163,40 @@ class ConceptSubjectLinkingJob:
             return []
 
     def _extract_concept_name_from_file(self, file_path: Path) -> Optional[str]:
-        """
-        Extract concept name from a concept file by parsing the aclarai:id.
-
-        Args:
-            file_path: Path to the concept file
-
-        Returns:
-            Concept name from aclarai:id, or None if invalid
-        """
         try:
-            # Read file content
-            with open(file_path, "r", encoding="utf-8") as f:
-                content = f.read()
-
-            # Parse aclarai:id using regex
-            pattern = r"aclarai:id=concept_([^\s]+)"
-            match = re.search(pattern, content)
-            if match:
-                concept_name = match.group(1)
-                return concept_name
-            else:
-                logger.debug(
-                    f"concept_subject_linking_job._extract_concept_name_from_file: File {file_path} does not contain concept metadata",
-                    extra={
-                        "service": "aclarai-scheduler",
-                        "filename.function_name": "concept_subject_linking_job._extract_concept_name_from_file",
-                        "file_path": str(file_path),
-                    },
-                )
-                return None
-
-        except Exception as e:
-            logger.error(
-                f"concept_subject_linking_job._extract_concept_name_from_file: Failed to extract concept name from {file_path}: {e}",
-                extra={
-                    "service": "aclarai-scheduler",
-                    "filename.function_name": "concept_subject_linking_job._extract_concept_name_from_file",
-                    "file_path": str(file_path),
-                    "error": str(e),
-                },
-            )
+            return read_concept_name(file_path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError):
+            logger.exception("Could not read concept metadata in %s", file_path)
             return None
 
     def _add_subject_footer_links(self, content: str, subject_names: List[str]) -> str:
-        """
-        Add footer links to subject pages in the concept file content.
-
-        Args:
-            content: Original file content
-            subject_names: List of subject names to link to
-
-        Returns:
-            Updated content with footer links added
-        """
-        if not subject_names:
-            return content
-
-        # Create the footer section
-        footer_section = f"\n\n## {self.job_config.footer_section_title}\n\n"
-        for subject_name in subject_names:
-            footer_section += f"- [[Subject:{subject_name}]]\n"
-
-        # Check if footer section already exists
-        footer_pattern = rf"## {re.escape(self.job_config.footer_section_title)}"
-        if re.search(footer_pattern, content, re.IGNORECASE):
-            logger.debug(
-                "concept_subject_linking_job._add_subject_footer_links: Footer section already exists, skipping",
-                extra={
-                    "service": "aclarai-scheduler",
-                    "filename.function_name": "concept_subject_linking_job._add_subject_footer_links",
-                    "subject_names": subject_names,
-                },
-            )
-            return content
-
-        # Find the location to insert the footer (before the aclarai metadata)
-        # Look for the pattern: <!-- aclarai:id=... -->
-        metadata_pattern = r"(<!-- aclarai:id=.*? -->)"
-        match = re.search(metadata_pattern, content, re.DOTALL)
-
-        if match:
-            # Insert footer before the metadata
-            insert_pos = match.start()
-            updated_content = (
-                content[:insert_pos] + footer_section + content[insert_pos:]
-            )
-        else:
-            # If no metadata found, append to the end
-            updated_content = content + footer_section
-
-        logger.debug(
-            f"concept_subject_linking_job._add_subject_footer_links: Added footer links for {len(subject_names)} subjects",
-            extra={
-                "service": "aclarai-scheduler",
-                "filename.function_name": "concept_subject_linking_job._add_subject_footer_links",
-                "subject_names": subject_names,
-            },
+        return add_subject_footer(
+            content, subject_names, self.job_config.footer_section_title
         )
-        return updated_content
 
-    def _increment_version(self, content: str) -> str:
-        """
-        Increment the version number in the aclarai metadata.
-
-        Args:
-            content: The file content
-
-        Returns:
-            Content with incremented version
-        """
-        # Pattern to match aclarai:id=... ver=N
-        version_pattern = r"(aclarai:id=[^\s]+)\s+ver=(\d+)"
-
-        def increment_match(match: re.Match) -> str:
-            aclarai_part = match.group(1)
-            current_version = int(match.group(2))
-            new_version = current_version + 1
-            return f"{aclarai_part} ver={new_version}"
-
-        updated_content = re.sub(version_pattern, increment_match, content)
-        return updated_content
+    _increment_version = staticmethod(increment_versions)
 
     def _update_concept_file(
         self, file_path: Path, concept_name: str, subject_names: List[str]
     ) -> bool:
-        """
-        Update a concept file with subject footer links.
-
-        Args:
-            file_path: Path to the concept file
-            concept_name: Name of the concept
-            subject_names: List of subject names to link to
-
-        Returns:
-            True if file was updated, False otherwise
-        """
         try:
-            # Read current content
-            with open(file_path, "r", encoding="utf-8") as f:
-                content = f.read()
-
-            # Add footer links
-            updated_content = self._add_subject_footer_links(content, subject_names)
-
-            # Only proceed if content changed
-            if updated_content != content:
-                # Increment version
-                updated_content = self._increment_version(updated_content)
-
-                # Write atomically
-                write_file_atomically(file_path, updated_content)
-
-                logger.info(
-                    f"concept_subject_linking_job._update_concept_file: Updated concept file {file_path.name} with {len(subject_names)} subject links",
-                    extra={
-                        "service": "aclarai-scheduler",
-                        "filename.function_name": "concept_subject_linking_job._update_concept_file",
-                        "file_path": str(file_path),
-                        "concept_name": concept_name,
-                        "subject_names": subject_names,
-                    },
-                )
-                return True
-            else:
-                logger.debug(
-                    f"concept_subject_linking_job._update_concept_file: No changes needed for concept file {file_path.name}",
-                    extra={
-                        "service": "aclarai-scheduler",
-                        "filename.function_name": "concept_subject_linking_job._update_concept_file",
-                        "file_path": str(file_path),
-                        "concept_name": concept_name,
-                    },
-                )
+            original = file_path.read_text(encoding="utf-8")
+            updated = self._add_subject_footer_links(original, subject_names)
+            if updated == original:
                 return False
-
-        except Exception as e:
-            logger.error(
-                f"concept_subject_linking_job._update_concept_file: Failed to update concept file {file_path}: {e}",
-                exc_info=True,
-                extra={
-                    "service": "aclarai-scheduler",
-                    "filename.function_name": "concept_subject_linking_job._update_concept_file",
-                    "file_path": str(file_path),
-                    "concept_name": concept_name,
-                    "error": str(e),
-                },
-            )
+            write_file_atomically(file_path, self._increment_version(updated))
+            return True
+        except Exception:
+            logger.exception("Could not update subject links for %s", concept_name)
             return False
 
     def _create_neo4j_edge(self, concept_name: str, subject_name: str) -> bool:
-        """
-        Create a Neo4j edge between concept and subject.
-
-        Args:
-            concept_name: Name of the concept
-            subject_name: Name of the subject
-
-        Returns:
-            True if edge was created, False otherwise
-        """
         try:
-            query = """
-            MATCH (c:Concept {name: $concept_name})
-            MATCH (s:Subject {name: $subject_name})
-            MERGE (c)-[:PART_OF]->(s)
-            RETURN c, s
-            """
-
-            result = self.neo4j_manager.execute_query(
-                query, {"concept_name": concept_name, "subject_name": subject_name}
+            return graph_ops.ensure_subject_link(
+                self.neo4j_manager, concept_name, subject_name
             )
-
-            if result:
-                logger.debug(
-                    f"concept_subject_linking_job._create_neo4j_edge: Created PART_OF edge from {concept_name} to {subject_name}",
-                    extra={
-                        "service": "aclarai-scheduler",
-                        "filename.function_name": "concept_subject_linking_job._create_neo4j_edge",
-                        "concept_name": concept_name,
-                        "subject_name": subject_name,
-                    },
-                )
-                return True
-            else:
-                logger.warning(
-                    f"concept_subject_linking_job._create_neo4j_edge: Failed to create edge from {concept_name} to {subject_name}",
-                    extra={
-                        "service": "aclarai-scheduler",
-                        "filename.function_name": "concept_subject_linking_job._create_neo4j_edge",
-                        "concept_name": concept_name,
-                        "subject_name": subject_name,
-                    },
-                )
-                return False
-
-        except Exception as e:
-            logger.error(
-                f"concept_subject_linking_job._create_neo4j_edge: Failed to create Neo4j edge from {concept_name} to {subject_name}: {e}",
-                exc_info=True,
-                extra={
-                    "service": "aclarai-scheduler",
-                    "filename.function_name": "concept_subject_linking_job._create_neo4j_edge",
-                    "concept_name": concept_name,
-                    "subject_name": subject_name,
-                    "error": str(e),
-                },
-            )
+        except Exception:
+            logger.exception("Could not create the concept-subject link")
             return False
 
     def run_job(self) -> ConceptSubjectLinkingJobStats:

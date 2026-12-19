@@ -9,6 +9,7 @@ import logging
 from datetime import datetime
 from typing import Any, Dict, List, Optional, TypedDict
 
+from aclarai_reasoning.noun_phrases import candidate_id as phrase_id
 from aclarai_shared import load_config
 from aclarai_shared.concept_detection import ConceptDetector
 from aclarai_shared.concept_detection.models import (
@@ -161,7 +162,7 @@ class ConceptProcessor:
             # Build candidate metadata mapping for efficient lookup
             candidate_metadata_map = {}
             for candidate in extraction_result.candidates:
-                candidate_id = f"{candidate.source_node_type}_{candidate.source_node_id}_{candidate.text[:50]}"
+                candidate_id = phrase_id(candidate)
                 candidate_metadata_map[candidate_id] = {
                     "source_node_id": candidate.source_node_id,
                     "source_node_type": candidate.source_node_type,

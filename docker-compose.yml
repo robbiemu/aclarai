@@ -1,6 +1,12 @@
 # aclarai Docker Compose Stack
 # no version: this is officially deprecated now
 
+# Keep application settings aligned with the manager's shell-over-.env selection.
+x-service-flags: &service-flags
+  USE_EXTERNAL_POSTGRES: "${USE_EXTERNAL_POSTGRES-false}"
+  USE_EXTERNAL_NEO4J: "${USE_EXTERNAL_NEO4J-false}"
+  USE_EXTERNAL_RABBITMQ: "${USE_EXTERNAL_RABBITMQ-false}"
+
 services:
   postgres:  # Vector DB backend for sentence embeddings and similarity checks
     image: ankane/pgvector
@@ -57,6 +63,7 @@ services:
       retries: 5
 
   aclarai-core:  # Main processing pipeline: claim extraction, summarization, linking
+    environment: *service-flags
     build:
       context: .  # Set build context to the project root
       dockerfile: ./services/aclarai-core/Dockerfile
@@ -79,8 +86,9 @@ services:
       - default
 
   vault-watcher:  # Watches vault for Markdown edits and emits dirty blocks
+    environment: *service-flags
     build:
-      context: .  
+      context: .
       dockerfile: ./services/vault-watcher/Dockerfile
     depends_on:
       rabbitmq:
@@ -99,8 +107,9 @@ services:
       - default
 
   scheduler:  # Runs periodic jobs: concept hygiene, vault sync, reprocessing
+    environment: *service-flags
     build:
-      context: .  
+      context: .
       dockerfile: ./services/scheduler/Dockerfile
     depends_on:
       - aclarai-core
@@ -116,8 +125,9 @@ services:
       - default
 
   aclarai-ui:  # Web interface for aclarai
+    environment: *service-flags
     build:
-      context: .  
+      context: .
       dockerfile: ./services/aclarai-ui/Dockerfile
     depends_on:
       - aclarai-core

@@ -1,68 +1,39 @@
-# Integration tests for Top Concepts Job functionality.
-
-# Add project root (monorepo root) to path for imports before any imports
-import sys
-from pathlib import Path
-
-project_root = Path(__file__).parent.parent.parent.parent
-sys.path.insert(0, str(project_root))
-
-# ruff: noqa: E402
 import re
-import tempfile
 
 import pytest
 
 from services.scheduler.aclarai_scheduler.top_concepts_job import TopConceptsJob
-from shared.aclarai_shared import load_config
-from shared.aclarai_shared.graph.neo4j_manager import Neo4jGraphManager
+from services.scheduler.tests.ranking_graph import disposable_graph
 
 
 @pytest.mark.integration
 class TestTopConceptsIntegration:
     """Integration tests for TopConceptsJob."""
 
-    def setup_method(self):
-        """Set up test fixtures and live Neo4j connection."""
-        self.temp_dir = tempfile.TemporaryDirectory()
-        self.temp_vault_path = Path(self.temp_dir.name)
-
-        self.config = load_config(validate=False)
-        self.config.vault_path = str(self.temp_vault_path)
-        self.config.scheduler.jobs.top_concepts.enabled = True
-        self.config.scheduler.jobs.top_concepts.manual_only = False
-        self.config.scheduler.jobs.top_concepts.count = 3  # Limit to top 3 for testing
-
-        self.neo4j_manager = Neo4jGraphManager(self.config)
-
-        # Clear Neo4j before each test to ensure a clean state
-        self.neo4j_manager.execute_query(
-            "MATCH (n) DETACH DELETE n", allow_dangerous_operations=True
-        )
-
-        # Create sample data for the success test case
-        self._create_sample_neo4j_data()
-
-    def teardown_method(self):
-        """Clean up temporary directory and clear Neo4j."""
-        self.temp_dir.cleanup()
-        # Clear Neo4j after each test
-        self.neo4j_manager.execute_query(
-            "MATCH (n) DETACH DELETE n", allow_dangerous_operations=True
-        )
-        self.neo4j_manager.close()
+    @pytest.fixture(autouse=True)
+    def graph(self, tmp_path):
+        with disposable_graph(tmp_path, gds=True) as (config, manager, fixture):
+            self.temp_vault_path = tmp_path
+            self.config = config
+            self.neo4j_manager = manager
+            self.fixture = fixture
+            config.scheduler.jobs.top_concepts.count = 3
+            config.scheduler.jobs.top_concepts.enabled = True
+            config.scheduler.jobs.top_concepts.manual_only = False
+            yield
 
     def _create_sample_neo4j_data(self):
         """Create sample Concept nodes and relationships for PageRank to analyze."""
         # Create concepts WITHOUT the pagerank_score property.
         # The relationships are what PageRank will use to calculate centrality.
-        self.neo4j_manager.execute_query("""
-            CREATE (ml:Concept {name: 'Machine Learning'})
-            CREATE (nn:Concept {name: 'Neural Networks'})
-            CREATE (dl:Concept {name: 'Deep Learning'})
-            CREATE (ai:Concept {name: 'Artificial Intelligence'})
-            CREATE (cv:Concept {name: 'Computer Vision'})
-            CREATE (nlp:Concept {name: 'Natural Language Processing'})
+        self.neo4j_manager.execute_query(
+            """
+            CREATE (ml:Concept:AclaraiRankingTest {fixture: $fixture, name: 'Machine Learning'})
+            CREATE (nn:Concept:AclaraiRankingTest {fixture: $fixture, name: 'Neural Networks'})
+            CREATE (dl:Concept:AclaraiRankingTest {fixture: $fixture, name: 'Deep Learning'})
+            CREATE (ai:Concept:AclaraiRankingTest {fixture: $fixture, name: 'Artificial Intelligence'})
+            CREATE (cv:Concept:AclaraiRankingTest {fixture: $fixture, name: 'Computer Vision'})
+            CREATE (nlp:Concept:AclaraiRankingTest {fixture: $fixture, name: 'Natural Language Processing'})
 
             // Create all required relationship types (RELATED_TO, SUPPORTS_CONCEPT, MENTIONS_CONCEPT)
             // Primary relationships that influence PageRank centrality
@@ -80,11 +51,13 @@ class TestTopConceptsIntegration:
 
             // Add at least one MENTIONS_CONCEPT relationship to ensure type exists
             CREATE (dl)-[:MENTIONS_CONCEPT]->(cv)
-        """)
+        """,
+            {"fixture": self.fixture},
+        )
 
     def test_top_concepts_job_e2e_success(self):
         """Test end-to-end execution of TopConceptsJob, verifying relative rank order."""
-        # The data is set up in setup_method
+        self._create_sample_neo4j_data()
 
         # Initialize and run the job
         job = TopConceptsJob(self.config, neo4j_manager=self.neo4j_manager)
@@ -148,11 +121,6 @@ class TestTopConceptsIntegration:
 
     def test_top_concepts_job_no_concepts(self):
         """Test end-to-end execution when no concepts are found in Neo4j."""
-        # Clear all data to ensure no concepts are present for this test
-        self.neo4j_manager.execute_query(
-            "MATCH (n) DETACH DELETE n", allow_dangerous_operations=True
-        )
-
         # Initialize and run the job
         job = TopConceptsJob(self.config, neo4j_manager=self.neo4j_manager)
         stats = job.run_job()

@@ -1,26 +1,8 @@
-# aclarai Shared Library Requirements
-# Install with: uv pip install -r shared/requirements.txt
-
-# Core LlamaIndex dependencies
-llama-index-core>=0.12.0
-llama-index-llms-openai>=0.2.0
-llama-index-embeddings-huggingface>=0.3.0
-llama-index-vector-stores-postgres>=0.2.0
-
-# Configuration and utilities
-python-dotenv>=1.0.0
-pyyaml>=6.0
-
-# Embedding and NLP models
-sentence-transformers>=3.0.0
-spacy>=3.7.0
-
-# Database dependencies
-psycopg2-binary>=2.9.0
-sqlalchemy>=2.0.0
-pgvector>=0.3.0
-neo4j>=5.0.0
-
-# Testing (optional)
-pytest>=8.0.0
+# Compatibility entry point from the legacy repository root.
+# Prefer the verified, frozen workspace described in docs/migration.md.
+# For pip, first stage the release wheels, then install the shared package.
+--find-links ./release/vendor
+./shared
+en-core-web-sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl
+pytest>=8
 pytest-mock>=3.12.0

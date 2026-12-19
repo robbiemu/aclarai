@@ -1,0 +1,8 @@
+services:
+  rabbitmq: !reset null
+  aclarai-core:
+    depends_on:
+      rabbitmq: !reset null
+  vault-watcher:
+    depends_on:
+      rabbitmq: !reset null

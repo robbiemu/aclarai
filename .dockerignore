@@ -1,23 +1,21 @@
-# Python virtual environments
-.venv/
-venv/
-*.pyc
-__pycache__/
-
-# Git
-.git/
-
-# IDE and OS files
-.idea/
-.vscode/
-.DS_Store
-
-# Test artifacts
-.pytest_cache/
-htmlcov/
-.coverage
-
-# Build artifacts
-dist/
-build/
-*.egg-info/
+# Only the legacy runtime sources, frozen lock and reviewed local wheels enter builds.
+**
+!pyproject.toml
+!uv.lock
+!release/stage.py
+!release/revisions.json
+!release/locks/uv.txt
+!release/vendor/aclarai_*.whl
+!shared/pyproject.toml
+!shared/aclarai_shared/**/*.py
+!shared/aclarai_shared/**/*.yaml
+!shared/aclarai_shared/py.typed
+!services/*/pyproject.toml
+!services/*/aclarai_*/**/*.py
+!services/*/aclarai_*/py.typed
+!services/aclarai-core/install/install_prompts.py
+!services/aclarai-core/install/install_config.py
+**/.env*
+**/.aclarai/**
+**/__pycache__/**
+**/tests/**

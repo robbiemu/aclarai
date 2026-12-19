@@ -1,24 +1,11 @@
-"""
-Embedding module for aclarai utterance chunks.
-This module handles the generation of embeddings for utterance chunks using
-configurable models via LlamaIndex. Supports multiple providers including
-OpenAI, HuggingFace, and SentenceTransformers.
-Key Features:
-- Configurable embedding models from settings/aclarai.config.yaml
-- Multiple provider support (OpenAI, HuggingFace, SentenceTransformers)
-- Batch processing for efficiency
-- Automatic device detection (CPU/GPU)
-- Integration with LlamaIndex embedding abstractions
-- Structured logging with service context
-For detailed usage and configuration, see docs/guides/embedding_models_guide.md
-"""
+"""Host configuration, device selection and Hugging Face model binding."""
 
 import logging
-from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, cast
 
+from aclarai_reasoning import embeddings
+from aclarai_reasoning.embeddings import EmbeddedChunk
 from llama_index.core.embeddings import BaseEmbedding
-from llama_index.embeddings.huggingface import HuggingFaceEmbedding
 
 from ..config import aclaraiConfig, load_config
 from .chunking import ChunkMetadata
@@ -26,14 +13,11 @@ from .chunking import ChunkMetadata
 logger = logging.getLogger(__name__)
 
 
-@dataclass
-class EmbeddedChunk:
-    """Chunk with its embedding vector and metadata."""
+def HuggingFaceEmbedding(**options: Any) -> BaseEmbedding:
+    """Defer the native ML stack until a legacy host requests a model."""
+    from llama_index.embeddings.huggingface import HuggingFaceEmbedding as provider
 
-    chunk_metadata: ChunkMetadata
-    embedding: List[float]
-    model_name: str
-    embedding_dim: int
+    return provider(**options)
 
 
 class EmbeddingGenerator:
@@ -55,7 +39,7 @@ class EmbeddingGenerator:
         if config is None:
             config = load_config(validate=False)
         self.config = config
-        self.model_name = model_name or config.embedding.utterance
+        self.model_name = model_name or config.embedding.utterance or ""
         # Initialize embedding model
         self.embedding_model = self._initialize_embedding_model()
         logger.info(
@@ -65,42 +49,9 @@ class EmbeddingGenerator:
         )
 
     def embed_chunks(self, chunks: List[ChunkMetadata]) -> List[EmbeddedChunk]:
-        """
-        Generate embeddings for a list of chunks.
-        Args:
-            chunks: List of ChunkMetadata objects to embed
-        Returns:
-            List of EmbeddedChunk objects with embeddings
-        """
-        if not chunks:
-            logger.warning("No chunks provided for embedding")
-            return []
-        if not self.model_name:
-            logger.error("No model name configured for embedding")
-            raise ValueError("Model name must be specified in configuration")
-        logger.info(
-            f"Generating embeddings for {len(chunks)} chunks using {self.model_name}"
+        return embeddings.embed_chunks(
+            chunks, model_name=self.model_name, embed_batch=self._embed_texts_batch
         )
-        # Extract texts for batch embedding
-        texts = [chunk.text for chunk in chunks]
-        try:
-            # Generate embeddings in batches
-            embeddings = self._embed_texts_batch(texts)
-            # Create EmbeddedChunk objects
-            embedded_chunks = []
-            for chunk, embedding in zip(chunks, embeddings, strict=False):
-                embedded_chunk = EmbeddedChunk(
-                    chunk_metadata=chunk,
-                    embedding=embedding,
-                    model_name=self.model_name,
-                    embedding_dim=len(embedding),
-                )
-                embedded_chunks.append(embedded_chunk)
-            logger.info(f"Successfully generated {len(embedded_chunks)} embeddings")
-            return embedded_chunks
-        except Exception as e:
-            logger.error(f"Failed to generate embeddings: {e}")
-            raise
 
     def embed_single_chunk(self, chunk: ChunkMetadata) -> Optional[EmbeddedChunk]:
         """
@@ -197,84 +148,15 @@ class EmbeddingGenerator:
         return device
 
     def _embed_texts_batch(self, texts: List[str]) -> List[List[float]]:
-        """
-        Generate embeddings for multiple texts with batching.
-        Args:
-            texts: List of texts to embed
-        Returns:
-            List of embedding vectors
-        """
-        batch_size = self.config.embedding.batch_size
-        embeddings = []
-        # Process in batches to manage memory
-        for i in range(0, len(texts), batch_size):
-            batch_texts = texts[i : i + batch_size]
-            logger.debug(
-                f"Processing embedding batch {i // batch_size + 1}: {len(batch_texts)} texts"
-            )
-            try:
-                # Use LlamaIndex's embedding method
-                batch_embeddings = []
-                for text in batch_texts:
-                    embedding = self.embedding_model.get_text_embedding(text)
-                    batch_embeddings.append(embedding)
-                embeddings.extend(batch_embeddings)
-                logger.debug(f"Completed batch {i // batch_size + 1}")
-            except Exception as e:
-                logger.error(
-                    f"Failed to process embedding batch {i // batch_size + 1}: {e}"
-                )
-                raise
-        return embeddings
+        return embeddings.embed_texts(
+            texts, embed=self.embed_text, batch_size=self.config.embedding.batch_size
+        )
 
     def validate_embeddings(
         self, embedded_chunks: List[EmbeddedChunk]
     ) -> Dict[str, Any]:
-        """
-        Validate the quality and consistency of generated embeddings.
-        Args:
-            embedded_chunks: List of embedded chunks to validate
-        Returns:
-            Validation report dictionary
-        """
-        if not embedded_chunks:
-            return {"status": "error", "message": "No embedded chunks to validate"}
-        # Check embedding dimensions
-        dimensions = [chunk.embedding_dim for chunk in embedded_chunks]
-        expected_dim = self.config.embedding.embed_dim
-        validation_report = {
-            "status": "success",
-            "total_chunks": len(embedded_chunks),
-            "model_name": self.model_name,
-            "expected_dimension": expected_dim,
-            "actual_dimensions": {
-                "min": min(dimensions),
-                "max": max(dimensions),
-                "unique": list(set(dimensions)),
-            },
-            "dimension_consistent": len(set(dimensions)) == 1,
-            "dimension_matches_config": all(dim == expected_dim for dim in dimensions),
-        }
-        # Check for invalid embeddings (NaN, inf)
-        invalid_embeddings = 0
-        for chunk in embedded_chunks:
-            if any(
-                not (
-                    isinstance(x, (int, float))
-                    and x != float("inf")
-                    and x != float("-inf")
-                    and x == x
-                )
-                for x in chunk.embedding
-            ):
-                invalid_embeddings += 1
-        validation_report["invalid_embeddings"] = invalid_embeddings
-        validation_report["all_embeddings_valid"] = invalid_embeddings == 0
-        if invalid_embeddings > 0 or not validation_report["dimension_consistent"]:
-            validation_report["status"] = "warning"
-        logger.info(
-            f"Embedding validation: {validation_report['status']} - "
-            f"{validation_report['total_chunks']} chunks, "
-            f"{invalid_embeddings} invalid embeddings"
+        return embeddings.validate_embeddings(
+            embedded_chunks,
+            model_name=self.model_name,
+            expected_dim=self.config.embedding.embed_dim,
         )
-        return validation_report

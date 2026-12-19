@@ -1,246 +1,97 @@
-"""
-Prompt template loader utility for externalized YAML templates.
-Implements the LLM interaction strategy for loading prompt templates
-from external YAML files at runtime, as defined in docs/arch/on-llm_interaction_strategy.md
-"""
+"""Legacy prompt selection and user overrides for the component renderer."""
 
-import copy
-import logging
-from dataclasses import dataclass
+from __future__ import annotations
+
+from importlib.resources.abc import Traversable
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Literal, overload
 
-import yaml
+from aclarai_reasoning.prompts import PromptTemplate, read_prompt_data
 
-# Import the single, shared helper function
-from .prompt_installer import _get_user_prompts_dir
-
-logger = logging.getLogger(__name__)
-
-
-@dataclass
-class PromptTemplate:
-    """Container for a loaded prompt template with metadata."""
-
-    role: str
-    description: str
-    template: str
-    variables: Dict[str, Any]
-    system_prompt: Optional[str] = None
-    instructions: Optional[list] = None
-    output_format: Optional[str] = None
-    rules: Optional[list] = None
+from ..config import aclaraiConfig
+from .prompt_installer import _builtin_prompt, _get_user_prompts_dir
 
 
 class PromptLoader:
-    """Utility class for loading externalized prompt templates from YAML files."""
+    """Merge host customizations with installed defaults or an explicit directory."""
 
     def __init__(
         self,
-        prompts_dir: Optional[Path] = None,
-        user_prompts_dir: Optional[Path] = None,
+        prompts_dir: Path | None = None,
+        user_prompts_dir: Path | None = None,
     ):
-        """
-        Initialize the prompt loader.
-        Args:
-            prompts_dir: Directory containing built-in prompt YAML files.
-                        Defaults to shared/aclarai_shared/prompts/
-            user_prompts_dir: Directory containing user-customized prompt files.
-                             Defaults to the path resolved by the config.
-        """
-        if prompts_dir is None:
-            # Default to the prompts directory in acla_shared
-            current_file = Path(__file__)
-            self.prompts_dir = current_file.parent.parent / "prompts"
-        else:
-            self.prompts_dir = Path(prompts_dir)
+        self._use_packaged_defaults = prompts_dir is None
+        self.prompts_dir = (
+            Path(__file__).parent.parent / "prompts"
+            if prompts_dir is None
+            else Path(prompts_dir)
+        )
+        self.user_prompts_dir = (
+            _get_user_prompts_dir()
+            if user_prompts_dir is None
+            else Path(user_prompts_dir)
+        )
 
-        # Use the single, DRY helper function to resolve the user prompts directory
-        if user_prompts_dir is None:
-            self.user_prompts_dir = _get_user_prompts_dir()
-        else:
-            self.user_prompts_dir = Path(user_prompts_dir)
-
-        if not self.prompts_dir.exists():
-            logger.warning(
-                f"Built-in prompts directory does not exist: {self.prompts_dir}"
-            )
-        # User prompts directory is optional
-        if self.user_prompts_dir.exists():
-            logger.debug(f"User prompts directory found: {self.user_prompts_dir}")
-
-    def _find_template_files(self, template_name: str) -> tuple[Path, Path | None]:
-        """
-        Find the default and user template files for deep merging.
-        Args:
-            template_name: Name of the template file (without .yaml extension)
-        Returns:
-            Tuple of (default_path, user_path) where user_path may be None
-        Raises:
-            FileNotFoundError: If default template file doesn't exist
-        """
-        # Default template must exist
-        builtin_template_path = self.prompts_dir / f"{template_name}.yaml"
-        if not builtin_template_path.exists():
+    def _find_template_files(
+        self, template_name: str
+    ) -> tuple[Traversable, Path | None]:
+        """An explicit defaults directory takes precedence over packaged assets."""
+        default = (
+            _builtin_prompt(template_name)
+            if self._use_packaged_defaults
+            else self.prompts_dir / f"{template_name}.yaml"
+        )
+        if not default.is_file():
             raise FileNotFoundError(
-                f"Default prompt template '{template_name}' not found in built-in prompts ({builtin_template_path})"
+                f"Default prompt template '{template_name}' not found in built-in prompts ({default})"
             )
-        # User template is optional for deep merge
-        user_template_path = self.user_prompts_dir / f"{template_name}.yaml"
-        if user_template_path.exists():
-            logger.debug(f"Found user customization: {user_template_path}")
-            return builtin_template_path, user_template_path
-        else:
-            logger.debug(f"Using default prompt only: {builtin_template_path}")
-            return builtin_template_path, None
+        user = self.user_prompts_dir / f"{template_name}.yaml"
+        return default, user if user.exists() else None
 
-    @staticmethod
-    def _deep_merge_configs(
-        default: Dict[str, Any], user: Dict[str, Any]
-    ) -> Dict[str, Any]:
-        """
-        Deep merge user configuration over default configuration.
-        This reuses the same deep merge logic as the main config system.
-        Args:
-            default: Default configuration dictionary
-            user: User configuration dictionary
-        Returns:
-            Merged configuration dictionary
-        """
-        result = copy.deepcopy(default)
-
-        def _merge_recursive(base_dict: Dict[str, Any], override_dict: Dict[str, Any]):
-            for key, value in override_dict.items():
-                if (
-                    key in base_dict
-                    and isinstance(base_dict[key], dict)
-                    and isinstance(value, dict)
-                ):
-                    _merge_recursive(base_dict[key], value)
-                else:
-                    base_dict[key] = value
-
-        _merge_recursive(result, user)
-        return result
+    _deep_merge_configs = staticmethod(aclaraiConfig._deep_merge_configs)
 
     def load_template(self, template_name: str) -> PromptTemplate:
-        """
-        Load a prompt template from YAML files with deep merge support.
-        Loads the default prompt and merges any user customizations over it.
-        This allows users to override specific keys without copying the entire file.
-        Args:
-            template_name: Name of the template file (without .yaml extension)
-        Returns:
-            PromptTemplate instance with merged data
-        Raises:
-            FileNotFoundError: If default template file doesn't exist
-            ValueError: If template is malformed or missing required fields
-        """
-        default_path, user_path = self._find_template_files(template_name)
-        # Load default template
-        try:
-            with open(default_path, "r", encoding="utf-8") as f:
-                default_data = yaml.safe_load(f)
-        except yaml.YAMLError as e:
-            raise ValueError(
-                f"Invalid YAML in default template {template_name}: {e}"
-            ) from e
-        # Load user template if it exists
-        user_data: Dict[str, Any] = {}
-        if user_path:
-            try:
-                with open(user_path, "r", encoding="utf-8") as f:
-                    user_data = yaml.safe_load(f) or {}
-            except yaml.YAMLError as e:
-                raise ValueError(
-                    f"Invalid YAML in user template {template_name}: {e}"
-                ) from e
-        # Deep merge user data over default data
-        merged_data = self._deep_merge_configs(default_data, user_data)
-        # Validate required fields in merged result
-        required_fields = ["role", "description", "template", "variables"]
-        missing_fields = [
-            field for field in required_fields if field not in merged_data
-        ]
-        if missing_fields:
-            raise ValueError(
-                f"Template {template_name} missing required fields after merge: {missing_fields}"
-            )
-        logger.debug(
-            f"Loaded prompt template: {template_name} from {default_path}"
-            + (f" with user customizations from {user_path}" if user_path else "")
-        )
-        return PromptTemplate(
-            role=merged_data["role"],
-            description=merged_data["description"],
-            template=merged_data["template"],
-            variables=merged_data["variables"],
-            system_prompt=merged_data.get("system_prompt"),
-            instructions=merged_data.get("instructions"),
-            output_format=merged_data.get("output_format"),
-            rules=merged_data.get("rules"),
-        )
+        default, user = self._find_template_files(template_name)
+        data = read_prompt_data(default)
+        if user is not None:
+            data = self._deep_merge_configs(data, read_prompt_data(user))
+        return PromptTemplate.from_data(template_name, data)
 
-    def format_template(self, template: PromptTemplate, **kwargs) -> str:
-        """
-        Format a template with provided variables.
-        Args:
-            template: The loaded template
-            **kwargs: Variable values to inject into the template
-        Returns:
-            Formatted prompt string
-        Raises:
-            ValueError: If required variables are missing
-        """
-        # Check for required variables
-        required_vars = [
-            var_name
-            for var_name, var_config in template.variables.items()
-            if var_config.get("required", False)
-        ]
-        missing_vars = [var for var in required_vars if var not in kwargs]
-        if missing_vars:
-            raise ValueError(f"Missing required template variables: {missing_vars}")
-        try:
-            return template.template.format(**kwargs)
-        except KeyError as e:
-            raise ValueError(
-                f"Template formatting error - missing variable: {e}"
-            ) from e
+    def format_template(self, template: PromptTemplate, **kwargs: Any) -> str:
+        return template.format(**kwargs)
 
-    def load_and_format(self, template_name: str, **kwargs) -> str:
-        """
-        Convenience method to load a template and format it in one call.
-        Args:
-            template_name: Name of the template file (without .yaml extension)
-            **kwargs: Variable values to inject into the template
-        Returns:
-            Formatted prompt string
-        """
-        template = self.load_template(template_name)
-        return self.format_template(template, **kwargs)
+    def load_and_format(self, template_name: str, **kwargs: Any) -> str:
+        return self.format_template(self.load_template(template_name), **kwargs)
 
 
-# Global instance for convenience
-_default_loader = None
+_default_loader: PromptLoader | None = None
 
 
 def get_prompt_loader() -> PromptLoader:
-    """Get the default prompt loader instance."""
+    """Get the shared loader using the configured settings directory."""
     global _default_loader
     if _default_loader is None:
         _default_loader = PromptLoader()
     return _default_loader
 
 
-def load_prompt_template(template_name: str, **kwargs) -> str:
-    """
-    Convenience function to load and format a prompt template.
-    Args:
-        template_name: Name of the template file (without .yaml extension)
-        **kwargs: Variable values to inject into the template
-    Returns:
-        Formatted prompt string
-    """
+@overload
+def load_prompt_template(
+    template_name: str, *, return_dict: Literal[False] = False, **kwargs: Any
+) -> str: ...
+
+
+@overload
+def load_prompt_template(
+    template_name: str, *, return_dict: Literal[True], **kwargs: Any
+) -> dict[str, Any]: ...
+
+
+def load_prompt_template(
+    template_name: str, *, return_dict: bool = False, **kwargs: Any
+) -> str | dict[str, Any]:
+    """Format the user prompt, optionally returning all merged template fields."""
     loader = get_prompt_loader()
+    if return_dict:
+        return loader.load_template(template_name).render(return_dict=True, **kwargs)
     return loader.load_and_format(template_name, **kwargs)

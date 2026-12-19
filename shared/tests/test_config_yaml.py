@@ -50,8 +50,9 @@ def test_paths_config_defaults():
     assert config.settings == "/settings"
 
 
-def test_aclarai_config_with_yaml():
+def test_aclarai_config_with_yaml(monkeypatch):
     """Test aclarai config loading with YAML content."""
+    monkeypatch.delenv("VAULT_PATH", raising=False)
     yaml_content = """
 databases:
   postgres:
@@ -180,8 +181,9 @@ databases:
             assert config.postgres.password == "env_pass"
 
 
-def test_config_without_yaml():
+def test_config_without_yaml(monkeypatch):
     """Test config loading when no YAML file exists."""
+    monkeypatch.delenv("VAULT_PATH", raising=False)
     with (
         patch("pathlib.Path.exists", return_value=False),
         patch.dict(
