@@ -1,93 +1,83 @@
-"""
-Test project structure and requirements for the Neo4j graph implementation.
-These tests ensure that all files exist and contain the required functionality
-as specified in the implementation requirements.
-"""
+"""Check the legacy graph API against its installed Neo4j implementation."""
 
-import importlib.util
-from pathlib import Path
+from unittest.mock import MagicMock
+
+import pytest
+from aclarai_neo4j.legacy import models as provider_models
+from aclarai_neo4j.legacy.manager import Neo4jGraphManager as ProviderManager
+from aclarai_shared.config import aclaraiConfig
+from aclarai_shared.graph import Neo4jGraphManager, models
+from aclarai_shared.graph.neo4j_manager import GraphDatabase
 
 
-def load_module_from_path(name: str, path: Path):
-    """Load a module from a file path."""
-    spec = importlib.util.spec_from_file_location(name, path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+@pytest.fixture
+def graph(monkeypatch):
+    """Exercise the real manager up to the Neo4j driver boundary."""
+    driver = MagicMock()
+    monkeypatch.setattr(GraphDatabase, "driver", driver)
+    with Neo4jGraphManager(aclaraiConfig()) as manager:
+        driver.assert_not_called()
+        yield manager, driver.return_value.session.return_value
+    driver.return_value.close.assert_called_once_with()
 
 
 class TestGraphProjectStructure:
-    """Test that the graph module has the required structure."""
-
-    def test_required_files_exist(self):
-        """Ensure all required module files are present."""
-        base_path = Path(__file__).parent.parent / "shared" / "aclarai_shared" / "graph"
-        required_files = ["__init__.py", "models.py", "neo4j_manager.py"]
-        for file_name in required_files:
-            file_path = base_path / file_name
-            assert file_path.is_file(), f"Required file is missing: {file_path}"
-            assert file_path.stat().st_size > 0, f"File is empty: {file_path}"
+    def test_legacy_models_are_the_provider_types(self):
+        for name in ("ClaimInput", "SentenceInput", "Claim", "Sentence"):
+            assert getattr(models, name) is getattr(provider_models, name)
 
     def test_neo4j_manager_has_required_methods(self):
-        """Validate Neo4j manager has all required methods."""
-        manager_path = (
-            Path(__file__).parent.parent
-            / "shared"
-            / "aclarai_shared"
-            / "graph"
-            / "neo4j_manager.py"
-        )
-        # Read file content to check for required methods
-        with open(manager_path, "r") as f:
-            content = f.read()
-        required_methods = [
+        for name in (
             "setup_schema",
             "create_claims",
             "create_sentences",
             "get_claim_by_id",
             "get_sentence_by_id",
             "count_nodes",
+        ):
+            assert getattr(Neo4jGraphManager, name) is getattr(ProviderManager, name)
+
+    @pytest.mark.parametrize(
+        "kind, input_type",
+        [("claim", models.ClaimInput), ("sentence", models.SentenceInput)],
+    )
+    def test_neo4j_manager_uses_batch_operations(self, graph, kind, input_type):
+        manager, session = graph
+        inputs = [
+            input_type(text="Alice's $sample", block_id="block_one"),
+            input_type(text="Second example", block_id="block_two"),
         ]
-        for method in required_methods:
-            assert f"def {method}" in content, (
-                f"Neo4jGraphManager missing required method: {method}"
-            )
+        id_key = f"{kind}_id"
+        session.run.return_value = [{id_key: getattr(item, id_key)} for item in inputs]
 
-    def test_neo4j_manager_uses_batch_operations(self):
-        """Validate Neo4j manager uses UNWIND for batch operations."""
-        manager_path = (
-            Path(__file__).parent.parent
-            / "shared"
-            / "aclarai_shared"
-            / "graph"
-            / "neo4j_manager.py"
-        )
-        with open(manager_path, "r") as f:
-            content = f.read()
-        # Check for batch operations with UNWIND
-        assert "UNWIND" in content, (
-            "Neo4jGraphManager should use UNWIND for batch operations"
-        )
-        assert "ORIGINATES_FROM" in content, (
-            "Neo4jGraphManager should create ORIGINATES_FROM relationships"
-        )
+        results = getattr(manager, f"create_{kind}s")(inputs)
 
-    def test_neo4j_manager_creates_schema(self):
-        """Validate Neo4j manager creates proper schema."""
-        manager_path = (
-            Path(__file__).parent.parent
-            / "shared"
-            / "aclarai_shared"
-            / "graph"
-            / "neo4j_manager.py"
-        )
-        with open(manager_path, "r") as f:
-            content = f.read()
-        # Check for schema creation
-        assert "CREATE CONSTRAINT" in content, (
-            "Neo4jGraphManager should create constraints"
-        )
-        assert "CREATE INDEX" in content, "Neo4jGraphManager should create indexes"
+        session.run.assert_called_once()
+        query = session.run.call_args.args[0]
+        parameter = f"{kind}s_data"
+        assert f"UNWIND ${parameter}" in query
+        assert "ORIGINATES_FROM" in query
+        assert all(item.text not in query for item in inputs)
+        rows = session.run.call_args.kwargs[parameter]
+        assert [(row["block_id"], row["id"], row["text"]) for row in rows] == [
+            (item.block_id, getattr(item, id_key), item.text) for item in inputs
+        ]
+        assert [getattr(item, id_key) for item in results] == [
+            getattr(item, id_key) for item in inputs
+        ]
+
+    def test_neo4j_manager_creates_schema(self, graph):
+        manager, session = graph
+        manager.setup_schema()
+        statements = [call.args[0] for call in session.run.call_args_list]
+        for label in ("Claim", "Sentence", "Block"):
+            for operation in ("CREATE CONSTRAINT", "CREATE INDEX"):
+                assert any(
+                    operation in query
+                    and f":{label})" in query
+                    and "IF NOT EXISTS" in query
+                    for query in statements
+                )
 
 
 class TestGraphDataModelStructure:
@@ -95,14 +85,6 @@ class TestGraphDataModelStructure:
 
     def test_claim_model_has_required_fields(self):
         """Verify the Claim model has all required fields for Neo4j storage."""
-        models_path = (
-            Path(__file__).parent.parent
-            / "shared"
-            / "aclarai_shared"
-            / "graph"
-            / "models.py"
-        )
-        models = load_module_from_path("models", models_path)
         # Create test objects
         claim_input = models.ClaimInput(
             text="Test claim",
@@ -129,14 +111,6 @@ class TestGraphDataModelStructure:
 
     def test_sentence_model_has_required_fields(self):
         """Verify the Sentence model has all required fields for Neo4j storage."""
-        models_path = (
-            Path(__file__).parent.parent
-            / "shared"
-            / "aclarai_shared"
-            / "graph"
-            / "models.py"
-        )
-        models = load_module_from_path("models", models_path)
         # Create test objects
         sentence_input = models.SentenceInput(
             text="Test sentence", block_id="block123", ambiguous=True, verifiable=False
@@ -157,14 +131,6 @@ class TestGraphDataModelStructure:
 
     def test_claim_input_validation(self):
         """Test ClaimInput has proper field validation."""
-        models_path = (
-            Path(__file__).parent.parent
-            / "shared"
-            / "aclarai_shared"
-            / "graph"
-            / "models.py"
-        )
-        models = load_module_from_path("models", models_path)
         # Test required fields
         claim_input = models.ClaimInput(
             text="Test claim",
@@ -193,14 +159,6 @@ class TestGraphDataModelStructure:
 
     def test_sentence_input_validation(self):
         """Test SentenceInput has proper field validation."""
-        models_path = (
-            Path(__file__).parent.parent
-            / "shared"
-            / "aclarai_shared"
-            / "graph"
-            / "models.py"
-        )
-        models = load_module_from_path("models", models_path)
         # Test required fields
         sentence_input = models.SentenceInput(
             text="Test sentence", block_id="block123", ambiguous=True
@@ -223,14 +181,6 @@ class TestGraphDataModelStructure:
 
     def test_metadata_fields_present(self):
         """Test that version and timestamp metadata are added during conversion."""
-        models_path = (
-            Path(__file__).parent.parent
-            / "shared"
-            / "aclarai_shared"
-            / "graph"
-            / "models.py"
-        )
-        models = load_module_from_path("models", models_path)
         # Test Claim metadata
         claim_input = models.ClaimInput(text="Test claim", block_id="block123")
         claim = models.Claim.from_input(claim_input)
@@ -246,14 +196,6 @@ class TestGraphDataModelStructure:
 
     def test_schema_compliance_with_technical_overview(self):
         """Validate schema compliance with technical_overview.md requirements."""
-        models_path = (
-            Path(__file__).parent.parent
-            / "shared"
-            / "aclarai_shared"
-            / "graph"
-            / "models.py"
-        )
-        models = load_module_from_path("models", models_path)
         # Create test objects
         claim_input = models.ClaimInput(text="Test", block_id="block123")
         claim = models.Claim.from_input(claim_input)

@@ -1,7 +1,7 @@
 <!-- aclarai:title=Academic Discussion on Evaluation Agents -->
 <!-- aclarai:created_at=2023-12-22T10:00:00Z -->
 <!-- aclarai:participants=["Dr. Smith", "Research Assistant", "Graduate Student"] -->
-<!-- aclarai:message_count=14 -->
+<!-- aclarai:message_count=15 -->
 <!-- aclarai:plugin_metadata={"source_format": "plain_text", "detected_speakers": 3, "conversation_type": "academic"} -->
 
 Dr. Smith: Good morning everyone. Today we're discussing the implementation of evaluation agents for claim quality assessment.

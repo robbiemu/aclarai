@@ -23,12 +23,17 @@ This agent determines the degree to which a `source` text (e.g., a block of conv
 
 ### Prompt Structure
 
-The agent uses a dedicated prompt template: `shared/aclarai_shared/prompts/entailment_evaluation.yaml`.
+The default `entailment_evaluation.yaml` ships in `aclarai_reasoning.prompts`.
+Use `prompt_resource("entailment_evaluation")` from that package to inspect it.
+The legacy loader merges overrides from the configured prompts directory and
+returns the formatted user message and system instructions separately.
 
 -   **Inputs to Prompt:**
     -   `source_text`: The premise or source content.
     -   `claim_text`: The hypothesis or claim to be evaluated.
--   **Instructions to LLM:** The LLM is instructed to analyze the premise and hypothesis, use available tools (`neo4j_query_tool`, `vector_search_utterances`) if necessary for more context, and output a single float score representing the entailment level.
+-   The model compares the premise with the hypothesis and returns a single score.
+    If additional context is necessary, it can use the configured evidence tools
+    to resolve candidate sources. Similarity alone cannot establish entailment.
 
 Refer to the YAML file directly for the detailed system prompt and user template.
 

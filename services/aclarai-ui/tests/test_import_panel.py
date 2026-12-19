@@ -38,7 +38,7 @@ class TestImportStatusTracker:
             ImportStatusTracker._map_plugin_status_to_ui(
                 PluginImportStatus.SUCCESS, "SomePlugin"
             )
-            == "✅ Imported"
+            == "✅ Previewed"
         )
 
         # Test success with DefaultPlugin (should be fallback)
@@ -76,8 +76,8 @@ class TestImportStatusTracker:
         assert tracker.import_queue[0]["status"] == "Processing..."
 
         # Update the status
-        tracker.update_file_status("test.txt", "✅ Imported", "TestPlugin")
-        assert tracker.import_queue[0]["status"] == "✅ Imported"
+        tracker.update_file_status("test.txt", "✅ Previewed", "TestPlugin")
+        assert tracker.import_queue[0]["status"] == "✅ Previewed"
         assert tracker.import_queue[0]["detector"] == "TestPlugin"
 
     def test_format_queue_display(self):
@@ -91,7 +91,7 @@ class TestImportStatusTracker:
         # Add some files
         tracker.add_file("test1.txt", "/path/test1.txt")
         tracker.add_file("test2.json", "/path/test2.json")
-        tracker.update_file_status("test1.txt", "✅ Imported", "Plugin1")
+        tracker.update_file_status("test1.txt", "✅ Previewed", "Plugin1")
         tracker.update_file_status("test2.json", "⚠️ Fallback", "DefaultPlugin")
 
         display = tracker.format_queue_display()
@@ -112,15 +112,15 @@ class TestImportStatusTracker:
         tracker.add_file("file1.txt", "/path/file1.txt")
         tracker.add_file("file2.txt", "/path/file2.txt")
         tracker.add_file("file3.txt", "/path/file3.txt")
-        tracker.update_file_status("file1.txt", "✅ Imported", "Plugin1")
+        tracker.update_file_status("file1.txt", "✅ Previewed", "Plugin1")
         tracker.update_file_status("file2.txt", "⚠️ Fallback", "DefaultPlugin")
         tracker.update_file_status("file3.txt", "❌ Failed", "None")
 
         summary = tracker.get_summary()
         assert "Total Files Processed:** 3" in summary
-        assert "Successfully Imported:** 1" in summary
+        assert "Previewed With Format Plugin:** 1" in summary
         assert "Used Fallback Plugin:** 1" in summary
-        assert "Failed to Import:** 1" in summary
+        assert "Failed to Preview:** 1" in summary
 
 
 class TestRealPluginOrchestrator:
@@ -143,7 +143,7 @@ class TestRealPluginOrchestrator:
             assert len(updated_tracker.import_queue) == 1
             assert "tmp" in updated_tracker.import_queue[0]["filename"]
             assert updated_tracker.import_queue[0]["status"] in [
-                "✅ Imported",
+                "✅ Previewed",
                 "⚠️ Fallback",
             ]
 

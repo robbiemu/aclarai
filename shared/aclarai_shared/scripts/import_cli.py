@@ -10,12 +10,14 @@ import logging
 import sys
 from pathlib import Path
 
+from aclarai_import import PluginManager
 from aclarai_shared.config import load_config
 from aclarai_shared.import_system import (
     DuplicateDetectionError,
     ImportSystemError,
     Tier1ImportSystem,
 )
+from aclarai_shared.plugins.default_plugin import configured_default_plugin
 
 
 def setup_logging(verbose: bool = False):
@@ -129,6 +131,18 @@ Examples:
     parser.add_argument(
         "--vault-path", type=Path, help="Override vault path from config"
     )
+    parser.add_argument(
+        "--trust-plugin",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="Execute this installed aclarai.plugins entry point (repeatable). Only use trusted code.",
+    )
+    parser.add_argument(
+        "--use-configured-model",
+        action="store_true",
+        help="Allow the configured external model to receive unrecognized raw input. May incur fees.",
+    )
     args = parser.parse_args()
     # Setup logging
     setup_logging(args.verbose)
@@ -143,10 +157,16 @@ Examples:
         sys.exit(1)
     # Initialize import system
     try:
-        system = Tier1ImportSystem(config)
+        fallback = (
+            configured_default_plugin(config) if args.use_configured_model else None
+        )
+        manager = PluginManager(trusted_plugins=args.trust_plugin, fallback=fallback)
+        system = Tier1ImportSystem(config, plugin_manager=manager)
         print("🚀 aclarai Tier 1 Import System initialized")
     except Exception as e:
-        print(f"✗ Failed to initialize import system: {e}")
+        print(
+            f"✗ Failed to initialize import system ({type(e).__name__}). Check the selected plugins and model configuration."
+        )
         sys.exit(1)
     # Perform import
     success = True

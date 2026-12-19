@@ -22,6 +22,7 @@ from aclarai_shared.tools.vector_store_manager import aclaraiVectorStoreManager
 from aclarai_shared.vault import BlockParser
 from llama_index.core.llms.llm import LLM as LlamaLLM
 
+from .agents._evaluation import WorkflowSkipped
 from .agents.coverage_agent import CoverageAgent
 from .agents.decontextualization_agent import DecontextualizationAgent
 from .agents.entailment_agent import EntailmentAgent
@@ -461,42 +462,31 @@ class DirtyBlockConsumer:
                             },
                         )
 
-                        # Update Neo4j with all scores
-                        self.graph_service.update_relationship_score(
-                            claim_id, source_id, "entailed_score", entailment_score
-                        )
-                        self.graph_service.update_relationship_score(
-                            claim_id, source_id, "coverage_score", coverage_score
-                        )
-                        self.graph_service.update_relationship_score(
-                            claim_id,
-                            source_id,
-                            "decontextualization_score",
-                            decontextualization_score,
-                        )
-
-                        # Update Markdown if score is not None
-                        if entailment_score is not None:
-                            self.markdown_service.add_or_update_score(
-                                source_filepath_str,
-                                source_id,
-                                "entailed_score",
-                                entailment_score,
-                            )
-                        if coverage_score is not None:
-                            self.markdown_service.add_or_update_score(
-                                source_filepath_str,
-                                source_id,
-                                "coverage_score",
-                                coverage_score,
-                            )
-                        if decontextualization_score is not None:
-                            self.markdown_service.add_or_update_score(
-                                source_filepath_str,
-                                source_id,
+                        # Neo4j removes a property on null. Only an attempted
+                        # evaluation may clear its previous score.
+                        evaluations = (
+                            ("entailed_score", entailment_score, err_msg_ent),
+                            ("coverage_score", coverage_score, err_msg_cov),
+                            (
                                 "decontextualization_score",
                                 decontextualization_score,
+                                err_msg_decon,
+                            ),
+                        )
+                        updates = [
+                            (name, score)
+                            for name, score, status in evaluations
+                            if not isinstance(status, WorkflowSkipped)
+                        ]
+                        for name, score in updates:
+                            self.graph_service.update_relationship_score(
+                                claim_id, source_id, name, score
                             )
+                        for name, score in updates:
+                            if score is not None:
+                                self.markdown_service.add_or_update_score(
+                                    source_filepath_str, source_id, name, score
+                                )
 
                     # Part 2: Concept Processing
                     try:
@@ -615,13 +605,13 @@ class DirtyBlockConsumer:
     def _get_block_from_graph(self, aclarai_id: str) -> Optional[Dict[str, Any]]:
         return graph_ops.get_block_from_graph(self.graph_manager, aclarai_id)
 
-    def _create_block_in_graph(self, block: Dict[str, Any], file_path: Path):
-        return graph_ops.create_block_in_graph(self.graph_manager, block, file_path)
+    def _create_block_in_graph(self, block: Dict[str, Any], file_path: Path) -> None:
+        graph_ops.create_block_in_graph(self.graph_manager, block, file_path)
 
     def _update_block_in_graph(
         self, block: Dict[str, Any], existing_block: Dict[str, Any], file_path: Path
-    ):
-        return graph_ops.update_block_in_graph(
+    ) -> None:
+        graph_ops.update_block_in_graph(
             self.graph_manager, block, existing_block.get("version", 1) + 1, file_path
         )
 

@@ -1,3 +1,4 @@
+import tempfile
 import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -17,7 +18,9 @@ class TestConceptSummaryAgent(unittest.TestCase):
         self.mock_config.llm.provider = "openai"
         self.mock_config.llm.model = "test-model"
         self.mock_config.llm.api_key = "test-key"
-        self.mock_config.paths.vault = "/tmp/vault"
+        vault = tempfile.TemporaryDirectory()
+        self.addCleanup(vault.cleanup)
+        self.mock_config.paths.vault = vault.name
         self.mock_config.paths.tier3 = "concepts"
         self.mock_config.concept_summaries.max_examples = 5
         self.mock_config.concept_summaries.skip_if_no_claims = True

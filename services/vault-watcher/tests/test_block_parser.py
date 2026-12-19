@@ -241,3 +241,19 @@ class TestBlockParser:
         ids = [block.aclarai_id for block in blocks]
         assert "clm_upper" in ids
         assert "clm_lower" in ids
+
+
+def test_legacy_watcher_file_first_and_inline_offsets():
+    parser = BlockParser()
+    body = "Ignored. <!-- aclarai:id=unversioned -->\n  One. <!-- aclarai:id=x-y ver=3 -->\n^x-y"
+    marker = "<!-- aclarai:ID=file VER=2 -->"
+    blocks = parser.parse_content(f"{body}\n{marker}\n")
+    assert [part.aclarai_id for part in blocks] == ["file", "x-y"]
+    assert blocks[0].content == body
+    assert blocks[0].start_pos == 0
+    assert blocks[0].end_pos == len(body)
+    assert blocks[1].content == "One."
+    assert (
+        body[blocks[1].start_pos : blocks[1].end_pos]
+        == "One. <!-- aclarai:id=x-y ver=3 -->"
+    )

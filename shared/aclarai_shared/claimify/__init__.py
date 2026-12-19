@@ -1,12 +1,6 @@
-"""
-Core Claimify pipeline components.
-This module implements the three main stages of the Claimify pipeline:
-- Selection: Identifies sentence chunks that contain verifiable information
-- Disambiguation: Rewrites sentences to remove ambiguities and add context
-- Decomposition: Breaks sentences into atomic, self-contained claims
-The pipeline follows the architecture described in docs/arch/on-claim_generation.md
-and supports model injection and context windowing as per design_config_panel.md.
-"""
+"""Legacy service bindings for the optional aclarai-claimify pipeline."""
+
+from typing import Any
 
 from .agents import DecompositionAgent, DisambiguationAgent, SelectionAgent
 from .config_integration import (
@@ -24,7 +18,6 @@ from .data_models import (
     SelectionResult,
     SentenceChunk,
 )
-from .integration import ClaimifyGraphIntegration, create_graph_manager_from_config
 from .pipeline import ClaimifyPipeline
 
 __all__ = [
@@ -46,3 +39,11 @@ __all__ = [
     "ClaimifyGraphIntegration",
     "create_graph_manager_from_config",
 ]
+
+
+def __getattr__(name: str) -> Any:
+    if name in {"ClaimifyGraphIntegration", "create_graph_manager_from_config"}:
+        from . import integration
+
+        return getattr(integration, name)
+    raise AttributeError(name)

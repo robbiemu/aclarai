@@ -325,13 +325,13 @@ class VaultSyncJob:
     def _get_block_from_graph(self, aclarai_id: str) -> Optional[Dict[str, Any]]:
         return graph_ops.get_block_from_graph(self.graph_manager, aclarai_id)
 
-    def _create_block_in_graph(self, block: Dict[str, Any], file_path: Path):
-        return graph_ops.create_block_in_graph(self.graph_manager, block, file_path)
+    def _create_block_in_graph(self, block: Dict[str, Any], file_path: Path) -> None:
+        graph_ops.create_block_in_graph(self.graph_manager, block, file_path)
 
     def _update_block_in_graph(
         self, block: Dict[str, Any], _existing_block: Dict[str, Any], file_path: Path
-    ):
-        return graph_ops.update_block_in_graph(
+    ) -> None:
+        graph_ops.update_block_in_graph(
             self.graph_manager, block, block["version"], file_path
         )
 

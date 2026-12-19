@@ -17,6 +17,7 @@ import re
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
 
+from aclarai_reasoning.embeddings import matches_filter
 from llama_index.core import Settings, VectorStoreIndex
 from llama_index.core.schema import BaseNode, Document
 from llama_index.core.vector_stores.types import (
@@ -37,6 +38,7 @@ from sqlalchemy import (
 )
 
 from ..config import aclaraiConfig
+from . import _pgvector
 from .chunking import UtteranceChunker
 from .models import EmbeddedChunk, EmbeddingGenerator
 
@@ -243,31 +245,16 @@ class aclaraiVectorStore(VectorStore):
         Returns:
             List of (metadata, similarity_score) tuples
         """
-        logger.debug(
-            f"Performing similarity search: query='{query_text[:50]}...', top_k={top_k}"
-        )
         try:
-            # Use LlamaIndex query engine for similarity search
-            query_engine = self.vector_index.as_query_engine(
-                similarity_top_k=top_k,
-                response_mode="no_text",  # We just want the nodes, not generated text
+            return _pgvector.search(
+                self.vector_index,
+                query_text,
+                top_k,
+                similarity_threshold,
+                filter_metadata,
             )
-            response = query_engine.query(query_text)
-            # Extract results with similarity scores
-            results = []
-            if hasattr(response, "source_nodes"):
-                for node in response.source_nodes:
-                    metadata = node.node.metadata
-                    score = getattr(node, "score", 0.0)
-                    # Apply similarity threshold and metadata filters if specified
-                    if (
-                        similarity_threshold is None or score >= similarity_threshold
-                    ) and self._matches_filter(metadata, filter_metadata):
-                        results.append((metadata, score))
-            logger.debug(f"Similarity search returned {len(results)} results")
-            return results
-        except Exception as e:
-            logger.error(f"Similarity search failed: {e}")
+        except Exception:
+            logger.error("Similarity search failed")
             return []
 
     def get_chunk_by_id(
@@ -481,47 +468,16 @@ class aclaraiVectorStore(VectorStore):
             )
 
     def _initialize_pgvector_store(self) -> PGVectorStore:
-        """
-        Initialize the PGVectorStore with proper configuration.
-        Returns:
-            Configured PGVectorStore instance
-        """
-        try:
-            # Ensure pgvector extension is enabled
-            self._ensure_pgvector_extension()
-            # Initialize PGVectorStore
-            vector_store = PGVectorStore.from_params(
-                database=self.config.postgres.database,
-                host=self.config.postgres.host,
-                password=self.config.postgres.password,
-                port=str(self.config.postgres.port),
-                user=self.config.postgres.user,
-                table_name=self.config.embedding.collection_name,
-                embed_dim=self.config.embedding.embed_dim,
-                hnsw_kwargs={
-                    "hnsw_m": 16,
-                    "hnsw_ef_construction": 64,
-                    "hnsw_ef_search": 40,
-                },
-            )
-            logger.info(
-                f"Initialized PGVectorStore with table: {self.config.embedding.collection_name}"
-            )
-            return vector_store
-        except Exception as e:
-            logger.error(f"Failed to initialize PGVectorStore: {e}")
-            raise
+        self._ensure_pgvector_extension()
+        return _pgvector.create_store(
+            PGVectorStore,
+            self.config.postgres,
+            table_name=self.config.embedding.collection_name,
+            embed_dim=self.config.embedding.embed_dim,
+        )
 
     def _ensure_pgvector_extension(self):
-        """Ensure the pgvector extension is enabled in PostgreSQL."""
-        try:
-            with self.engine.connect() as conn:
-                conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
-                conn.commit()
-                logger.debug("Ensured pgvector extension is enabled")
-        except Exception as e:
-            logger.error(f"Failed to enable pgvector extension: {e}")
-            raise
+        _pgvector.ensure_extension(self.engine)
 
     def _convert_to_documents(
         self, embedded_chunks: List[EmbeddedChunk]
@@ -551,20 +507,7 @@ class aclaraiVectorStore(VectorStore):
             documents.append(doc)
         return documents
 
-    def _matches_filter(
-        self, metadata: Dict[str, Any], filter_metadata: Optional[Dict[str, Any]]
-    ) -> bool:
-        """
-        Check if metadata matches the provided filter.
-        Args:
-            metadata: Metadata to check
-            filter_metadata: Filter criteria
-        Returns:
-            True if metadata matches filter, False otherwise
-        """
-        if filter_metadata is None:
-            return True
-        return all(metadata.get(key) == value for key, value in filter_metadata.items())
+    _matches_filter = staticmethod(matches_filter)
 
     def _parse_size_to_mb(self, size_str: Optional[str]) -> Optional[float]:
         """

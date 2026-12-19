@@ -2,91 +2,12 @@
 Tests for plugin utility functions.
 """
 
-import logging
 import tempfile
-from abc import ABC, abstractmethod
-
-# Create local versions of the classes and functions to test
-from dataclasses import dataclass
-from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional
 
 import pytest
-
-
-@dataclass
-class MarkdownOutput:
-    """Structure for plugin output containing Markdown content and metadata."""
-
-    title: str
-    markdown_text: str
-    metadata: Optional[Dict[str, Any]] = None
-
-
-class Plugin(ABC):
-    """Abstract base class for all format conversion plugins."""
-
-    @abstractmethod
-    def can_accept(self, raw_input: str) -> bool:
-        pass
-
-    @abstractmethod
-    def convert(self, raw_input: str, path: Path) -> List[MarkdownOutput]:
-        pass
-
-
-class UnknownFormatError(Exception):
-    """Raised when no plugin can handle a given input format."""
-
-    pass
-
-
-# Copy the utility functions to test directly
-def ensure_defaults(md: MarkdownOutput, path: Path) -> MarkdownOutput:
-    """Fill in any missing default metadata fields in a MarkdownOutput."""
-    meta = md.metadata or {}
-    created = (
-        meta.get("created_at")
-        or datetime.fromtimestamp(path.stat().st_mtime).isoformat()
-    )
-    # Only generate title if the original title is empty or None
-    title = md.title
-    if not title:
-        title = meta.get("title") or f"Conversation last modified at {created}"
-    return MarkdownOutput(
-        title=title,
-        markdown_text=md.markdown_text,
-        metadata={
-            "created_at": created,
-            "participants": meta.get("participants", ["user", "assistant"]),
-            "message_count": meta.get("message_count", 0),
-            "duration_sec": meta.get("duration_sec"),
-            "plugin_metadata": meta.get("plugin_metadata", {}),
-        },
-    )
-
-
-def convert_file_to_markdowns(
-    input_path: Path, registry: List[Plugin]
-) -> List[MarkdownOutput]:
-    """Main conversion function that tries plugins in order until one succeeds."""
-    raw_input = input_path.read_text(encoding="utf-8")
-    for plugin in registry:
-        if plugin.can_accept(raw_input):
-            try:
-                raw_outputs = plugin.convert(raw_input, input_path)
-                return [ensure_defaults(md, input_path) for md in raw_outputs]
-            except Exception as e:
-                # Log the specific plugin failure and continue to next plugin
-                logging.warning(
-                    "Plugin %s failed to convert %s: %s",
-                    plugin.__class__.__name__,
-                    input_path.name,
-                    str(e),
-                )
-                # Continue to next plugin that accepts the input
-    raise UnknownFormatError(f"No plugin could handle file: {input_path}")
+from aclarai_shared.plugin_interface import MarkdownOutput, Plugin, UnknownFormatError
+from aclarai_shared.plugins.utils import convert_file_to_markdowns, ensure_defaults
 
 
 class TestEnsureDefaults:

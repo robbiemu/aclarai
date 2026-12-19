@@ -1,13 +1,4 @@
-# Add project root (monorepo root) to path for imports before any imports
-import sys
-from pathlib import Path
-
-project_root = Path(__file__).parent.parent.parent.parent
-sys.path.insert(0, str(project_root))
-
-# ruff: noqa: E402
 import re
-import tempfile
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -15,44 +6,26 @@ import pytest
 from services.scheduler.aclarai_scheduler.concept_highlight_refresh import (
     ConceptHighlightRefreshJob,
 )
-from shared.aclarai_shared import load_config
-from shared.aclarai_shared.graph.neo4j_manager import Neo4jGraphManager
+from services.scheduler.tests.ranking_graph import disposable_graph
 
 
 @pytest.mark.integration
 class TestConceptHighlightRefreshIntegration:
     """Integration tests for ConceptHighlightRefreshJob."""
 
-    def setup_method(self):
-        """Set up test fixtures and live Neo4j connection."""
-        self.temp_dir = tempfile.TemporaryDirectory()
-        self.temp_vault_path = Path(self.temp_dir.name)
-
-        self.config = load_config(validate=False)
-        self.config.vault_path = str(self.temp_vault_path)
-        self.config.scheduler.jobs.top_concepts.count = 3
-        self.config.scheduler.jobs.trending_topics.count = 3
-        self.config.scheduler.jobs.trending_topics.window_days = 7
-        self.config.scheduler.jobs.trending_topics.min_mentions = 1
-
-        self.neo4j_manager = Neo4jGraphManager(self.config)
-
-        # Clear Neo4j before each test to ensure a clean state
-        self.neo4j_manager.execute_query(
-            "MATCH (n) DETACH DELETE n", allow_dangerous_operations=True
-        )
-
-        # Create sample data for the success test case
-        self._create_sample_neo4j_data()
-
-    def teardown_method(self):
-        """Clean up temporary directory and clear Neo4j."""
-        self.temp_dir.cleanup()
-        # Clear Neo4j after each test
-        self.neo4j_manager.execute_query(
-            "MATCH (n) DETACH DELETE n", allow_dangerous_operations=True
-        )
-        self.neo4j_manager.close()
+    @pytest.fixture(autouse=True)
+    def graph(self, tmp_path):
+        with disposable_graph(tmp_path, gds=True) as (config, manager, fixture):
+            self.temp_vault_path = tmp_path
+            self.config = config
+            self.neo4j_manager = manager
+            self.fixture = fixture
+            config.scheduler.jobs.top_concepts.count = 3
+            config.scheduler.jobs.trending_topics.count = 3
+            config.scheduler.jobs.trending_topics.window_days = 7
+            config.scheduler.jobs.trending_topics.min_mentions = 1
+            self._create_sample_neo4j_data()
+            yield
 
     def _create_sample_neo4j_data(self):
         """Create sample Concept nodes and relationships for PageRank and Trending Topics to analyze."""
@@ -69,20 +42,20 @@ class TestConceptHighlightRefreshIntegration:
         # and prevent race conditions.
         setup_query = """
         // Create Concepts
-        CREATE (ml:Concept {name: 'Machine Learning'})
-        CREATE (nn:Concept {name: 'Neural Networks'})
-        CREATE (dl:Concept {name: 'Deep Learning'})
-        CREATE (ai:Concept {name: 'Artificial Intelligence'})
-        CREATE (cv:Concept {name: 'Computer Vision'})
-        CREATE (nlp:Concept {name: 'Natural Language Processing'})
+        CREATE (ml:Concept:AclaraiRankingTest {fixture: $fixture, name: 'Machine Learning'})
+        CREATE (nn:Concept:AclaraiRankingTest {fixture: $fixture, name: 'Neural Networks'})
+        CREATE (dl:Concept:AclaraiRankingTest {fixture: $fixture, name: 'Deep Learning'})
+        CREATE (ai:Concept:AclaraiRankingTest {fixture: $fixture, name: 'Artificial Intelligence'})
+        CREATE (cv:Concept:AclaraiRankingTest {fixture: $fixture, name: 'Computer Vision'})
+        CREATE (nlp:Concept:AclaraiRankingTest {fixture: $fixture, name: 'Natural Language Processing'})
 
         // Create ALL Claim nodes first
-        CREATE (claim1:Claim {text: 'claim 1'})
-        CREATE (claim2:Claim {text: 'claim 2'})
-        CREATE (claim3:Claim {text: 'claim 3'})
-        CREATE (claim4:Claim {text: 'claim 4'})
-        CREATE (claim5:Claim {text: 'claim 5'}) // FIX: Create claim5
-        CREATE (claim6:Claim {text: 'claim 6'}) // FIX: Create claim6
+        CREATE (claim1:Claim:AclaraiRankingTest {fixture: $fixture, text: 'claim 1'})
+        CREATE (claim2:Claim:AclaraiRankingTest {fixture: $fixture, text: 'claim 2'})
+        CREATE (claim3:Claim:AclaraiRankingTest {fixture: $fixture, text: 'claim 3'})
+        CREATE (claim4:Claim:AclaraiRankingTest {fixture: $fixture, text: 'claim 4'})
+        CREATE (claim5:Claim:AclaraiRankingTest {fixture: $fixture, text: 'claim 5'}) // FIX: Create claim5
+        CREATE (claim6:Claim:AclaraiRankingTest {fixture: $fixture, text: 'claim 6'}) // FIX: Create claim6
 
         // Create Relationships for PageRank
         CREATE (ml)-[:RELATED_TO]->(dl)
@@ -115,13 +88,21 @@ class TestConceptHighlightRefreshIntegration:
 
         self.neo4j_manager.execute_query(
             setup_query,
-            parameters={"recent_ts": recent_timestamp, "old_ts": old_timestamp},
+            parameters={
+                "fixture": self.fixture,
+                "recent_ts": recent_timestamp,
+                "old_ts": old_timestamp,
+            },
         )
 
     def test_concept_highlight_refresh_job_e2e_success(self):
         """Test end-to-end execution of ConceptHighlightRefreshJob."""
         job = ConceptHighlightRefreshJob(self.config)
-        stats = job.run_job()
+        try:
+            stats = job.run_job()
+        finally:
+            job.top_concepts_neo4j.close()
+            job.trending_topics_neo4j.close()
 
         assert stats["success"] is True
         assert stats["top_concepts_stats"]["success"] is True

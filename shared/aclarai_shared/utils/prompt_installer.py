@@ -7,10 +7,57 @@ restore defaults when needed.
 
 import logging
 import shutil
+from collections.abc import Iterator
+from importlib.resources import as_file, files
+from importlib.resources.abc import Traversable
 from pathlib import Path
 from typing import Optional
 
 logger = logging.getLogger(__name__)
+
+
+def _builtin_prompts(name: str | None = None) -> Iterator[Traversable]:
+    """Discover defaults in the packages that own each prompt.
+
+    Listing all templates also includes installed extraction capabilities.
+    Loading a single prompt need only import its owning package.
+    """
+    if (
+        name is None
+        or name.startswith("subject_summary_")
+        or name.endswith("_evaluation")
+    ):
+        from aclarai_reasoning.prompts import BUILTIN_PROMPTS, prompt_resource
+
+        for key in BUILTIN_PROMPTS:
+            if name is None or name == key:
+                yield prompt_resource(key)
+    if name is None or name.startswith("claimify_"):
+        try:
+            legacy = files("aclarai_claimify.prompts").joinpath("legacy")
+        except ModuleNotFoundError as exc:
+            if exc.name != "aclarai_claimify":
+                raise
+        else:
+            if legacy.is_dir():
+                for item in legacy.iterdir():
+                    if item.name.endswith(".yaml") and (
+                        name is None or item.name == f"{name}.yaml"
+                    ):
+                        yield item
+    local = Path(__file__).parent.parent / "prompts"
+    for item in local.glob("*.yaml"):
+        if name is None or item.stem == name:
+            yield item
+
+
+def _builtin_prompt(name: str) -> Traversable:
+    resource = next(_builtin_prompts(name), None)
+    if resource is None:
+        raise FileNotFoundError(
+            f"Default prompt template '{name}' not found in built-in prompts"
+        )
+    return resource
 
 
 def _get_user_prompts_dir() -> Path:
@@ -77,19 +124,19 @@ def install_default_prompt(
     if target_file.exists() and not force:
         logger.debug(f"Prompt file already exists: {target_file}")
         return False
-    # Find the built-in template using robust path handling
-    current_file = Path(__file__)
-    # First try: prompts at shared package level (shared/aclarai_shared/prompts/)
-    builtin_template = current_file.parent.parent / "prompts" / f"{template_name}.yaml"
-    # If not found, try project root level (for development/testing)
-    if not builtin_template.exists():
-        project_root = current_file.parent.parent.parent
-        builtin_template = project_root / "prompts" / f"{template_name}.yaml"
-    if not builtin_template.exists():
-        raise FileNotFoundError(f"Built-in template not found: {builtin_template}")
+    try:
+        builtin_template = _builtin_prompt(template_name)
+    except FileNotFoundError:
+        # Keep the original development fallback for project-local templates.
+        builtin_template = (
+            Path(__file__).parents[2] / "prompts" / f"{template_name}.yaml"
+        )
+        if not builtin_template.is_file():
+            raise
     try:
         # Copy the built-in template to user directory
-        shutil.copy2(builtin_template, target_file)
+        with as_file(builtin_template) as source:
+            shutil.copy2(source, target_file)
         logger.info(f"Installed default prompt: {target_file}")
         return True
     except (OSError, PermissionError) as e:
@@ -112,15 +159,9 @@ def install_all_default_prompts(
     if prompts_dir is None:
         prompts_dir = _get_user_prompts_dir()
 
-    # Find all built-in templates
-    current_file = Path(__file__)
-    builtin_prompts_dir = current_file.parent.parent / "prompts"
-    if not builtin_prompts_dir.exists():
-        logger.warning(f"Built-in prompts directory not found: {builtin_prompts_dir}")
-        return 0
     installed_count = 0
-    for template_file in builtin_prompts_dir.glob("*.yaml"):
-        template_name = template_file.stem
+    for template_file in _builtin_prompts():
+        template_name = template_file.name.removesuffix(".yaml")
         try:
             if install_default_prompt(
                 template_name, force=force, prompts_dir=prompts_dir

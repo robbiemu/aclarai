@@ -59,9 +59,6 @@ services:
   aclarai-core:  # Main processing pipeline: claim extraction, summarization, linking
     build:
       context: .  # Set build context to the project root
-      additional_contexts:
-        aclarai-contracts: ../aclarai-contracts
-        aclarai-neo4j: ../aclarai-neo4j
       dockerfile: ./services/aclarai-core/Dockerfile
     depends_on:
       postgres:
@@ -83,10 +80,7 @@ services:
 
   vault-watcher:  # Watches vault for Markdown edits and emits dirty blocks
     build:
-      context: .  
-      additional_contexts:
-        aclarai-contracts: ../aclarai-contracts
-        aclarai-neo4j: ../aclarai-neo4j
+      context: .
       dockerfile: ./services/vault-watcher/Dockerfile
     depends_on:
       rabbitmq:
@@ -106,10 +100,7 @@ services:
 
   scheduler:  # Runs periodic jobs: concept hygiene, vault sync, reprocessing
     build:
-      context: .  
-      additional_contexts:
-        aclarai-contracts: ../aclarai-contracts
-        aclarai-neo4j: ../aclarai-neo4j
+      context: .
       dockerfile: ./services/scheduler/Dockerfile
     depends_on:
       - aclarai-core
@@ -126,10 +117,7 @@ services:
 
   aclarai-ui:  # Web interface for aclarai
     build:
-      context: .  
-      additional_contexts:
-        aclarai-contracts: ../aclarai-contracts
-        aclarai-neo4j: ../aclarai-neo4j
+      context: .
       dockerfile: ./services/aclarai-ui/Dockerfile
     depends_on:
       - aclarai-core

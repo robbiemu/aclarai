@@ -4,6 +4,7 @@ This module tests the functionality of the SubjectSummaryAgent that generates
 [[Subject:XYZ]] Markdown pages for concept clusters.
 """
 
+from inspect import signature
 from unittest.mock import MagicMock, Mock
 
 import pytest
@@ -26,7 +27,7 @@ class MockClusteringJob:
     def __init__(self):
         self.cluster_assignments = None
 
-    def get_cluster_assignments(self):
+    def get_cluster_assignments(self) -> dict[str, int] | None:
         return self.cluster_assignments
 
     def set_cluster_assignments(self, assignments):
@@ -438,6 +439,8 @@ def test_cypher_query_parameterization_integration():
     Integration test to validate Cypher queries use parameterized queries.
     This test validates the agent's interaction with Neo4j to ensure security.
     """
+    from aclarai_shared.graph.neo4j_manager import Neo4jGraphManager
+
     mock_config = MagicMock()
     mock_config.paths.vault = "/tmp/test_vault"
     mock_config.paths.tier3 = "concepts"
@@ -458,57 +461,41 @@ def test_cypher_query_parameterization_integration():
         vector_store_manager=None,
     )
 
-    # Test that shared claims query uses parameterized queries
-    concepts = ["Machine Learning", "AI"]
-    agent.retrieve_shared_claims(concepts)
-
-    # Verify that execute_query was called with parameters
-    mock_neo4j.execute_query.assert_called()
-    call_args = mock_neo4j.execute_query.call_args
-
-    # Check that the query uses parameterized format
-    query = call_args[0][0]  # First positional argument (query)
-    assert "$concept_names" in query
-    assert "'" not in query or query.count("'") <= 2  # No inline string interpolation
-
-    # Check that parameters were passed
-    kwargs = call_args[1]  # Keyword arguments
-    assert "parameters" in kwargs
-    assert "concept_names" in kwargs["parameters"]
-    assert kwargs["parameters"]["concept_names"] == concepts
-    assert kwargs.get("read_only") is True
+    concepts = ["Clock's skew", "Synthetic name"]
+    mock_neo4j.execute_query.return_value = []
+    assert agent.retrieve_shared_claims(concepts) == []
+    assert agent.retrieve_common_summaries(concepts) == []
+    assert mock_neo4j.execute_query.call_count == 2
+    for invocation in mock_neo4j.execute_query.call_args_list:
+        # Bind against the actual driver to cover both positional and named values.
+        args = (
+            signature(Neo4jGraphManager.execute_query)
+            .bind(mock_neo4j, *invocation.args, **invocation.kwargs)
+            .arguments
+        )
+        assert "$concept_names" in args["query"]
+        assert all(name not in args["query"] for name in concepts)
+        assert args["parameters"] == {"concept_names": concepts}
+        assert args["read_only"] is True
 
 
 @pytest.mark.integration
-def test_prompt_template_loading_integration():
-    """
-    Integration test to validate prompt templates are loaded from YAML files.
-    This test ensures the agent properly uses external prompt templates.
-    """
-    from pathlib import Path
+def test_prompt_template_loading_integration(tmp_path):
+    """Load the published resources through both legacy customization interfaces."""
+    from aclarai_reasoning.prompts import prompt_resource
+    from aclarai_shared.utils.prompt_installer import install_default_prompt
+    from aclarai_shared.utils.prompt_loader import PromptLoader
 
-    # Check that the required prompt files exist
-    prompts_dir = Path(__file__).parent.parent / "shared" / "aclarai_shared" / "prompts"
-
-    required_prompts = [
-        "subject_summary_definition.yaml",
-        "subject_summary_concept_blurb.yaml",
-        "subject_summary_common_threads.yaml",
-    ]
-
-    for prompt_file in required_prompts:
-        prompt_path = prompts_dir / prompt_file
-        assert prompt_path.exists(), (
-            f"Prompt file {prompt_file} not found at {prompt_path}"
-        )
-
-        # Verify the file contains required YAML structure
-        import yaml
-
-        with open(prompt_path, "r") as f:
-            prompt_data = yaml.safe_load(f)
-
-        assert "role" in prompt_data
-        assert "description" in prompt_data
-        assert "template" in prompt_data
-        assert "variables" in prompt_data
+    loader = PromptLoader(user_prompts_dir=tmp_path)
+    for name in (
+        "subject_summary_definition",
+        "subject_summary_concept_blurb",
+        "subject_summary_common_threads",
+    ):
+        template = loader.load_template(name)
+        assert template.role and template.description
+        assert template.template and template.variables
+        assert install_default_prompt(name, prompts_dir=tmp_path)
+        path = tmp_path / f"{name}.yaml"
+        assert path.read_bytes() == prompt_resource(name).read_bytes()
+        assert loader.load_template(name) == template

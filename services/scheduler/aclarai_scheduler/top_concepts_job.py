@@ -6,19 +6,18 @@ the architecture from docs/arch/idea-neo4J-ineteraction.md and output format
 from docs/arch/on-writing_vault_documents.md.
 """
 
-import contextlib
 import logging
-import os
-import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import List, Optional, Tuple, TypedDict
 
-from aclarai_neo4j.legacy import queries as graph_ops
+from aclarai_neo4j.legacy import analytics
+from aclarai_obsidian.index_pages import top_concepts_page
 from aclarai_shared import load_config
 from aclarai_shared.config import TopConceptsJobConfig, aclaraiConfig
 from aclarai_shared.graph.neo4j_manager import Neo4jGraphManager
+from aclarai_shared.vault.legacy import try_write_file
 
 logger = logging.getLogger(__name__)
 
@@ -64,280 +63,23 @@ class TopConceptsJob:
         self.target_file_path = self.vault_path / self.job_config.target_file
 
     def _project_concept_graph(self) -> bool:
-        """
-        Project the concept graph into GDS memory for PageRank analysis.
-
-        Returns:
-            True if projection was successful, False otherwise
-        """
-        # First, drop existing graph if it exists
-
-        # Project the graph with concept nodes and their relationships
-
-        try:
-            # Drop existing graph if it exists
-            graph_ops.drop_existing_projection(self.neo4j_manager)
-
-            # Project new graph
-            result = graph_ops.project_concepts(self.neo4j_manager)
-
-            if result:
-                record = result[0]
-                logger.info(
-                    f"top_concepts_job._project_concept_graph: Projected graph '{record['graphName']}' with {record['nodeCount']} nodes and {record['relationshipCount']} relationships",
-                    extra={
-                        "service": "aclarai-scheduler",
-                        "filename.function_name": "top_concepts_job._project_concept_graph",
-                        "graph_name": record["graphName"],
-                        "node_count": record["nodeCount"],
-                        "relationship_count": record["relationshipCount"],
-                    },
-                )
-                return True
-            else:
-                logger.error(
-                    "top_concepts_job._project_concept_graph: No result returned from graph projection",
-                    extra={
-                        "service": "aclarai-scheduler",
-                        "filename.function_name": "top_concepts_job._project_concept_graph",
-                    },
-                )
-                return False
-
-        except Exception as e:
-            logger.error(
-                f"top_concepts_job._project_concept_graph: Failed to project concept graph: {e}",
-                exc_info=True,
-                extra={
-                    "service": "aclarai-scheduler",
-                    "filename.function_name": "top_concepts_job._project_concept_graph",
-                    "error": str(e),
-                },
-            )
-            return False
+        return analytics.project_concept_graph(self.neo4j_manager)
 
     def _execute_pagerank(self) -> bool:
-        """
-        Execute PageRank algorithm on the projected graph.
-
-        Returns:
-            True if PageRank execution was successful, False otherwise
-        """
-
-        try:
-            result = graph_ops.write_pagerank(self.neo4j_manager)
-
-            if result:
-                record = result[0]
-                logger.info(
-                    f"top_concepts_job._execute_pagerank: PageRank completed with {record['nodePropertiesWritten']} properties written in {record['ranIterations']} iterations",
-                    extra={
-                        "service": "aclarai-scheduler",
-                        "filename.function_name": "top_concepts_job._execute_pagerank",
-                        "nodes_updated": record["nodePropertiesWritten"],
-                        "iterations": record["ranIterations"],
-                    },
-                )
-                return True
-            else:
-                logger.error(
-                    "top_concepts_job._execute_pagerank: No result returned from PageRank execution",
-                    extra={
-                        "service": "aclarai-scheduler",
-                        "filename.function_name": "top_concepts_job._execute_pagerank",
-                    },
-                )
-                return False
-
-        except Exception as e:
-            logger.error(
-                f"top_concepts_job._execute_pagerank: Failed to execute PageRank: {e}",
-                exc_info=True,
-                extra={
-                    "service": "aclarai-scheduler",
-                    "filename.function_name": "top_concepts_job._execute_pagerank",
-                    "error": str(e),
-                },
-            )
-            return False
+        return analytics.execute_pagerank(self.neo4j_manager)
 
     def _get_top_concepts(self) -> List[Tuple[str, float]]:
-        """
-        Retrieve top N concepts by PageRank score.
-
-        Returns:
-            List of tuples containing (concept_name, pagerank_score)
-        """
-        # Determine limit based on configuration
-        if self.job_config.count is not None:
-            limit = self.job_config.count
-            query_params = {"limit": limit}
-        elif self.job_config.percent is not None:
-            # First get total count, then calculate limit
-
-            try:
-                count_result = graph_ops.count_ranked(self.neo4j_manager)
-                if count_result and count_result[0]["total_count"] > 0:
-                    total_count = count_result[0]["total_count"]
-                    limit = max(1, int(total_count * self.job_config.percent / 100))
-                else:
-                    logger.warning(
-                        "top_concepts_job._get_top_concepts: No concepts found with PageRank scores",
-                        extra={
-                            "service": "aclarai-scheduler",
-                            "filename.function_name": "top_concepts_job._get_top_concepts",
-                        },
-                    )
-                    return []
-            except Exception as e:
-                logger.error(
-                    f"top_concepts_job._get_top_concepts: Failed to get concept count: {e}",
-                    exc_info=True,
-                    extra={
-                        "service": "aclarai-scheduler",
-                        "filename.function_name": "top_concepts_job._get_top_concepts",
-                        "error": str(e),
-                    },
-                )
-                return []
-
-            query_params = {"limit": limit}
-        else:
-            # Default to 25 if neither count nor percent is specified
-            limit = 25
-            query_params = {"limit": limit}
-
-        try:
-            result = graph_ops.top_concepts(self.neo4j_manager, query_params)
-
-            if result:
-                concepts = [(record["name"], record["score"]) for record in result]
-                logger.info(
-                    f"top_concepts_job._get_top_concepts: Retrieved {len(concepts)} top concepts",
-                    extra={
-                        "service": "aclarai-scheduler",
-                        "filename.function_name": "top_concepts_job._get_top_concepts",
-                        "concepts_count": len(concepts),
-                        "limit_used": limit,
-                    },
-                )
-                return concepts
-            else:
-                logger.warning(
-                    "top_concepts_job._get_top_concepts: No concepts returned from query",
-                    extra={
-                        "service": "aclarai-scheduler",
-                        "filename.function_name": "top_concepts_job._get_top_concepts",
-                    },
-                )
-                return []
-
-        except Exception as e:
-            logger.error(
-                f"top_concepts_job._get_top_concepts: Failed to retrieve top concepts: {e}",
-                exc_info=True,
-                extra={
-                    "service": "aclarai-scheduler",
-                    "filename.function_name": "top_concepts_job._get_top_concepts",
-                    "error": str(e),
-                },
-            )
-            return []
+        return analytics.ranked_concepts(
+            self.neo4j_manager,
+            count=self.job_config.count,
+            percent=self.job_config.percent,
+        )
 
     def _generate_markdown_content(self, concepts: List[Tuple[str, float]]) -> str:
-        """
-        Generate markdown content following the "Trending Concepts Agent" format.
-
-        Args:
-            concepts: List of (concept_name, pagerank_score) tuples
-
-        Returns:
-            Formatted markdown content
-        """
-        if not concepts:
-            content = """## Top Concepts
-
-*No concepts found with PageRank scores.*
-
-"""
-        else:
-            content = "## Top Concepts\n\n"
-
-            for rank, (concept_name, score) in enumerate(concepts, 1):
-                # Create wikilink and description
-                description = f"Ranked #{rank} with PageRank score {score:.4f}"
-                content += f"- [[{concept_name}]] — {description}\n"
-
-            content += "\n"
-
-        # Add aclarai:id metadata for vault synchronization
-        # Use current timestamp to create a unique version
-        timestamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
-        file_id = f"file_top_concepts_{timestamp}"
-        content += f"<!-- aclarai:id={file_id} ver=1 -->\n"
-        content += f"^{file_id}\n"
-
-        return content
+        return top_concepts_page(concepts, datetime.now(timezone.utc))
 
     def _write_file_atomically(self, content: str) -> bool:
-        """
-        Write content to target file atomically using temp file and rename.
-
-        Args:
-            content: The markdown content to write
-
-        Returns:
-            True if write was successful, False otherwise
-        """
-        try:
-            # Ensure target directory exists
-            self.target_file_path.parent.mkdir(parents=True, exist_ok=True)
-
-            # Create temporary file in same directory for atomic rename
-            temp_dir = self.target_file_path.parent
-            temp_fd, temp_path_str = tempfile.mkstemp(
-                dir=temp_dir, prefix=self.target_file_path.name + ".tmp", suffix=".md"
-            )
-            temp_path = Path(temp_path_str)
-
-            # Write content to temporary file
-            with os.fdopen(temp_fd, "w", encoding="utf-8") as tmp_file:
-                tmp_file.write(content)
-                tmp_file.flush()
-                os.fsync(tmp_file.fileno())  # Ensure data is written to disk
-
-            # Atomic rename to target file
-            os.replace(temp_path, self.target_file_path)
-
-            logger.info(
-                f"top_concepts_job._write_file_atomically: Successfully wrote {self.target_file_path}",
-                extra={
-                    "service": "aclarai-scheduler",
-                    "filename.function_name": "top_concepts_job._write_file_atomically",
-                    "target_file": str(self.target_file_path),
-                    "content_length": len(content),
-                },
-            )
-            return True
-
-        except Exception as e:
-            logger.error(
-                f"top_concepts_job._write_file_atomically: Failed to write {self.target_file_path}: {e}",
-                exc_info=True,
-                extra={
-                    "service": "aclarai-scheduler",
-                    "filename.function_name": "top_concepts_job._write_file_atomically",
-                    "target_file": str(self.target_file_path),
-                    "error": str(e),
-                },
-            )
-
-            # Clean up temp file if it exists
-            if "temp_path" in locals() and temp_path.exists():
-                with contextlib.suppress(OSError):
-                    temp_path.unlink()
-
-            return False
+        return try_write_file(self.target_file_path, content)
 
     def run_job(self) -> TopConceptsJobStats:
         """
@@ -430,39 +172,7 @@ class TopConceptsJob:
             stats["error_details"].append(error_msg)
 
         finally:
-            # 1. Clean up the temporary property written to the persistent graph
-            try:
-                graph_ops.remove_pagerank(self.neo4j_manager)
-                logger.info(
-                    "top_concepts_job.run_job: Cleaned up pagerank_score property from nodes."
-                )
-            except Exception as e:
-                logger.warning(
-                    f"top_concepts_job.run_job: Failed to clean up pagerank_score property from nodes: {e}",
-                    extra={
-                        "service": "aclarai-scheduler",
-                        "filename.function_name": "top_concepts_job.run_job",
-                        "cleanup_error": str(e),
-                    },
-                )
-
-            # 2. Clean up the GDS in-memory graph projection
-            try:
-                graph_ops.drop_projection(self.neo4j_manager)
-                logger.info(
-                    "top_concepts_job.run_job: Cleaned up GDS projected graph 'concept_graph'."
-                )
-            except Exception as e:
-                # This error is common if the graph projection failed in the first place, so log as a warning.
-                logger.warning(
-                    f"top_concepts_job.run_job: Failed to clean up projected GDS graph 'concept_graph' (this may be expected if projection failed): {e}",
-                    extra={
-                        "service": "aclarai-scheduler",
-                        "filename.function_name": "top_concepts_job.run_job",
-                        "cleanup_error": str(e),
-                    },
-                )
-
+            analytics.cleanup_pagerank(self.neo4j_manager)
             stats["duration"] = time.time() - start_time
 
         return stats

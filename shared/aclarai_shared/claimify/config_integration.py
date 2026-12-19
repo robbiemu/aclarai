@@ -8,6 +8,8 @@ import logging
 from pathlib import Path
 from typing import Any, Dict, Optional
 
+from aclarai_claimify.config import claimify_options
+
 from .data_models import ClaimifyConfig
 
 logger = logging.getLogger(__name__)
@@ -21,56 +23,12 @@ def load_claimify_config_from_yaml(config_data: Dict[str, Any]) -> ClaimifyConfi
     Returns:
         ClaimifyConfig instance with settings from YAML
     """
-    # Context window settings (following design_config_panel.md structure)
-    window_config = config_data.get("window", {})
-    claimify_window = window_config.get("claimify", {})
-    context_window_p = claimify_window.get("p", 3)
-    context_window_f = claimify_window.get("f", 1)
-    # Model settings (following design_config_panel.md structure)
-    model_config = config_data.get("model", {})
-    claimify_models = model_config.get("claimify", {})
-    selection_model = claimify_models.get("selection")
-    disambiguation_model = claimify_models.get("disambiguation")
-    decomposition_model = claimify_models.get("decomposition")
-    claimify_default = claimify_models.get("default")
-    # Fall back to global processing config if claimify-specific values not set
-    if not claimify_default:
-        claimify_default = model_config.get("fallback_plugin", "gpt-3.5-turbo")
-    # Processing settings (check global processing first, then claimify-specific)
-    processing_config = config_data.get("processing", {})
-    claimify_processing = processing_config.get("claimify", {})
-    max_retries = claimify_processing.get("max_retries", 3)
-    timeout_seconds = processing_config.get("timeout_seconds", 30)
-    temperature = processing_config.get("temperature", 0.1)
-    max_tokens = processing_config.get("max_tokens", 1000)
-    # Threshold settings (to be implemented when threshold evaluation is added)
-    # For now, these return default values as the thresholds are not yet configured
-    selection_confidence_threshold = 0.5
-    disambiguation_confidence_threshold = 0.5
-    decomposition_confidence_threshold = 0.5
-    # Logging settings
-    logging_config = claimify_processing.get("logging", {})
-    log_decisions = logging_config.get("log_decisions", True)
-    log_transformations = logging_config.get("log_transformations", True)
-    log_timing = logging_config.get("log_timing", True)
-    return ClaimifyConfig(
-        context_window_p=context_window_p,
-        context_window_f=context_window_f,
-        selection_model=selection_model,
-        disambiguation_model=disambiguation_model,
-        decomposition_model=decomposition_model,
-        default_model=claimify_default,
-        max_retries=max_retries,
-        timeout_seconds=timeout_seconds,
-        temperature=temperature,
-        max_tokens=max_tokens,
-        selection_confidence_threshold=selection_confidence_threshold,
-        disambiguation_confidence_threshold=disambiguation_confidence_threshold,
-        decomposition_confidence_threshold=decomposition_confidence_threshold,
-        log_decisions=log_decisions,
-        log_transformations=log_transformations,
-        log_timing=log_timing,
-    )
+    options = claimify_options(config_data)
+    if not options.get("default_model"):
+        options["default_model"] = config_data.get("model", {}).get(
+            "fallback_plugin", ClaimifyConfig.default_model
+        )
+    return ClaimifyConfig(**options)
 
 
 def load_claimify_config_from_file(config_file: Optional[str] = None) -> ClaimifyConfig:

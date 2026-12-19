@@ -32,7 +32,10 @@ These outputs are crucial for filtering claims and enriching the knowledge graph
    
 ### Prompt Structure
 
-The agent uses a dedicated prompt template: `shared/aclarai_shared/prompts/coverage_evaluation.yaml`.
+The default `coverage_evaluation.yaml` ships in `aclarai_reasoning.prompts`.
+Use `prompt_resource("coverage_evaluation")` from that package to inspect it.
+The legacy loader merges overrides from the configured prompts directory and
+returns the formatted user message and system instructions separately.
 
 -   **Inputs to Prompt:**
     -   `source_text`: The original source content.

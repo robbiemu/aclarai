@@ -1,31 +1,10 @@
 [project]
 name = "aclarai-monorepo"
 version = "0.1.0"
+requires-python = ">=3.11"
 description = "Monorepo for the aclarai project."
 dependencies = [
-    "python-dotenv>=1.0.0",
-    "llama-index-core>=0.12.0",
-    "llama-index-llms-openai>=0.2.0",
-    "llama-index-embeddings-huggingface>=0.3.0",
-    "llama-index-vector-stores-postgres>=0.2.0",
-    "pyyaml>=6.0",
-    "sentence-transformers>=3.0.0",
-    "psycopg2-binary>=2.9.0",
-    "sqlalchemy>=2.0.0",
-    "pgvector>=0.3.0",
-    "neo4j>=5.0.0",
-    "aclarai-contracts>=1,<2",
-    "aclarai-neo4j[tools]>=1,<2",
-    "watchdog>=6.0.0",
-    "pika>=1.3.2",
-    "pytest>=8.4.0",
-    "hnswlib>=0.8.0",
-    "spacy>=3.7.0",
-    "en-core-web-sm",
-    "llama-index>=0.12.44",
-    "tavily-python>=0.7.8",
-    "apscheduler>=3.11.0",
-    "scikit-learn>=1.7.0",
+    "aclarai-shared==0.1.0",
 ]
 optional-dependencies = { dev = [
     "bandit>=1.8.0",
@@ -44,25 +23,19 @@ optional-dependencies = { dev = [
 ] }
 
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling==1.33.0"]
 build-backend = "hatchling.build"
 
 [project.scripts]
 check-annotations = "tools.check_return_annotations:main"
 
 [tool.hatch.build.targets.wheel]
-packages = [
-  "tools",
-  "shared/aclarai_shared",
-  "services/aclarai-core/aclarai_core",
-  "services/aclarai-ui/aclarai_ui",
-  "services/scheduler/aclarai_scheduler",
-  "services/vault-watcher/aclarai_vault_watcher",
-]
+packages = ["tools"]
+
+[tool.uv]
+find-links = ["release/vendor"]
 
 [tool.uv.sources]
-aclarai-neo4j = { path = "../aclarai-neo4j" }
-aclarai-contracts = { path = "../aclarai-contracts" }
 aclarai-shared = { workspace = true }
 en-core-web-sm = { url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl" }
 
@@ -140,8 +113,19 @@ module = [
 ]
 ignore_missing_imports = true
 
+# Inspect the installed component wheels across historical compatibility facades.
+[[tool.mypy.overrides]]
+module = [
+    "aclarai_claimify.*", "aclarai_reasoning.*", "aclarai_editor.*",
+    "aclarai_obsidian.*", "aclarai_neo4j.*", "aclarai_import.*",
+    "aclarai_hindsight.*",
+]
+follow_untyped_imports = true
+
 # Pytest configuration
 [tool.pytest.ini_options]
+# Preserve distinct modules with the same basename in different service suites.
+consider_namespace_packages = true
 pythonpath = ["."]
 testpaths = ["tests", "shared/tests", "services/*/tests"]
 python_files = ["test_*.py", "*_test.py"]

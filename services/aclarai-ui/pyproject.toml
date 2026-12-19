@@ -1,13 +1,15 @@
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling==1.33.0"]
 build-backend = "hatchling.build"
 
 [project]
 name = "aclarai-ui"
 version = "0.1.0"
+requires-python = ">=3.11"
 description = "User interface for aclarai."
 dependencies = [
     "gradio",
+    "pyyaml>=6.0",
     "aclarai-shared"
 ]
 
