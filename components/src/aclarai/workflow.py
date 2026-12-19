@@ -1,0 +1,574 @@
+"""One reconciliation path for catch-up, bounded scans and interactive following."""
+
+from __future__ import annotations
+
+import fcntl
+import json
+import os
+import re
+import time
+from collections import defaultdict
+from dataclasses import replace
+
+from aclarai_contracts import EditGroup, Hold, Page, Status, from_dict, to_dict
+from aclarai_obsidian import (
+    Conflict,
+    Publisher,
+    atomic_file,
+    basename,
+    canonical,
+    digest,
+)
+
+from .profile import component
+
+PROCESSING = "v1.0.0"
+KINDS = {"synthesis", "concept", "topic", "subject"}
+
+
+class Held(ValueError):
+    """An incomplete read cannot authorize a destructive inference."""
+
+
+def fingerprint(data):
+    return digest(canonical(data))
+
+
+def validated(inv, scope):
+    if not inv.complete or inv.scope != scope:
+        raise Held("incomplete or unauthorized inventory")
+    records = {}
+    for item in inv.evidence:
+        if (
+            item.ref.scope != scope
+            or not item.valid
+            or not set(scope.tags) <= set(item.tags)
+            or records.setdefault(item.ref.identity, item) != item
+        ):
+            raise Held("unauthorized, invalid or conflicting evidence")
+    contaminated = {
+        e.ref.source_id
+        for e in records.values()
+        if "hindsight-generated" in e.tags
+        or re.search(
+            r"hindsight-generated|<!--\s*aclarai:review", e.text, flags=re.IGNORECASE
+        )
+    }
+    while True:
+        affected = {
+            e.ref.source_id
+            for e in records.values()
+            if any(r.source_id in contaminated for r in e.sources)
+        }
+        if affected <= contaminated:
+            break
+        contaminated.update(affected)
+    inv = replace(
+        inv,
+        holds=inv.holds
+        + tuple(Hold(k, "excluded generated material") for k in contaminated),
+    )
+    items = tuple(
+        sorted(
+            (e for e in records.values() if e.ref.source_id not in contaminated),
+            key=lambda v: canonical(v.ref),
+        )
+    )
+    if len({e.ref.unit_id for e in items}) != len(items):
+        raise Held("ambiguous local citation link")
+    originals = component("reasoning", "originals").originals(items)
+    if originals.status != Status.COMPLETE:
+        raise Held("unresolved source evidence")
+    pages = {}
+    refs = {e.ref for e in items}
+    held = {h.id for h in inv.holds}
+    for page in inv.pages:
+        if (
+            any(r.source_id in contaminated for r in page.citations)
+            or "hindsight-generated" in page.tags
+            or "<!-- aclarai:review" in page.body
+        ):
+            inv = replace(
+                inv, holds=(*inv.holds, Hold(page.id, "excluded generated material"))
+            )
+            continue
+        if page.kind not in KINDS:
+            continue
+        if (
+            page.origin != "stock"
+            or not set(scope.tags) <= set(page.tags)
+            or not page.citations
+            or not set(page.citations) <= refs
+            or page.id in held
+            or pages.setdefault(page.id, page) != page
+        ):
+            raise Held("unverified stock Page")
+    return replace(
+        inv,
+        evidence=items,
+        pages=tuple(pages[k] for k in sorted(pages)),
+        holds=tuple(sorted(set(inv.holds), key=lambda h: (h.id, h.reason))),
+    )
+
+
+def token(inv):
+    # Ignore transport cursors, read times and cosmetic renames.
+    return fingerprint(
+        [
+            inv.scope,
+            inv.evidence,
+            [replace(p, title="", revision="") for p in inv.pages],
+            inv.holds,
+        ]
+    )
+
+
+def work(inv):
+    grouped = defaultdict(list)
+    for e in inv.evidence:
+        if not e.sources:
+            grouped[e.ref.source_id].append(e)
+    # Consolidation can establish a new neighborhood across several documents.
+    # Use its grounding, never the paraphrase as an extra observation.
+    by_ref = {e.ref: e for e in inv.evidence}
+    seen = set()
+    for e in inv.evidence:
+        if e.kind == "observation" and len({r.source_id for r in e.sources}) > 1:
+            key = tuple(sorted(e.sources, key=canonical))
+            if key not in seen:
+                seen.add(key)
+                yield "observation/" + e.ref.unit_id, tuple(by_ref[r] for r in key)
+    for src, items in sorted(grouped.items()):
+        yield "source/" + src, tuple(items)
+    for page in inv.pages:
+        yield "page/" + page.id, page
+
+
+def revision(payload):
+    return fingerprint(
+        [
+            PROCESSING,
+            replace(payload, title="", revision="")
+            if isinstance(payload, Page)
+            else payload,
+        ]
+    )
+
+
+def scan(provider, scope):
+    return validated(provider.inventory(), scope)
+
+
+def preview(provider, scope):
+    inv = scan(provider, scope)
+    return {
+        "fingerprint": token(inv),
+        "scope": to_dict(scope),
+        "evidence": len(inv.evidence),
+        "stock": len(inv.pages),
+        "holds": to_dict(inv.holds),
+        "work": [{"id": key, "revision": revision(data)} for key, data in work(inv)],
+    }
+
+
+class Workspace:
+    def __init__(self, profile):
+        self.p = profile
+        component("obsidian", "Publisher")
+        self.reason = component("reasoning", "synthesize", "originals")
+        self.editor = (
+            component("editor", "plan_edits") if profile.incorporation else None
+        )
+        self.state = profile.state
+        self.state.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if self.state.stat().st_mode & 0o077 or self.state.stat().st_uid != os.getuid():
+            raise ValueError("private state directory required")
+        self.file = self.state / "progress.json"
+        self.stop = self.state / "STOP"
+
+    def __enter__(self):
+        self.lock = (self.state / "lock").open("a+")
+        try:
+            fcntl.flock(self.lock, fcntl.LOCK_EX)
+            self.data = self.read()
+            marker = self.p.vault / ".aclarai-scratch"
+            binding = fingerprint([self.p.scope, str(self.state)])
+            if marker.is_symlink() or marker.stat().st_nlink != 1:
+                raise Held("unsafe workspace marker")
+            with marker.open("r+") as fd:
+                fcntl.flock(fd, fcntl.LOCK_EX)
+                current = fd.read()
+                if not current:
+                    fd.write(binding)
+                    fd.flush()
+                    os.fsync(fd.fileno())
+                elif current != binding:
+                    raise Held(
+                        "scratch workspace already bound to a different authority or state"
+                    )
+            self.pub = Publisher(self.p.vault, self.state, self.p.scope)
+            self.reconcile_journal()
+            return self
+        except BaseException:
+            self.lock.close()
+            raise
+
+    def __exit__(self, *exc):
+        self.lock.close()
+
+    def read(self):
+        identity = fingerprint([self.p.scope, str(self.p.vault)])
+        if self.file.exists():
+            data = json.loads(self.file.read_bytes())
+            if data["identity"] != identity:
+                raise Held("workspace migration requires explicit identity mapping")
+            return data
+        return {
+            "identity": identity,
+            "completed": {},
+            "holds": {},
+            "pending": {},
+            "declined": [],
+            "applied": {},
+            "checkpoint": None,
+            "remaining": 0,
+            "phase": "new",
+        }
+
+    def save(self):
+        old = self.file.read_text() if self.file.exists() else None
+        new = canonical(self.data)
+        if old != new:
+            atomic_file(self.state, self.file, new, old)
+
+    def reconcile_journal(self):
+        applied = {a: g.id for a, g in self.pub.history()}
+        for gid in applied.values():
+            self.data["pending"].pop(gid, None)
+        self.data["applied"] = applied
+        self.save()
+
+    def status(self):
+        d = self.read()
+        return {
+            **{
+                k: d[k]
+                for k in ("phase", "remaining", "checkpoint", "holds", "applied")
+            },
+            "paused": self.stop.exists(),
+            "completed": len(d["completed"]),
+            "pending": list(d["pending"]),
+        }
+
+    def start(self):
+        self.data["phase"] = "scanning"
+        self.data.setdefault("started_before_scan", time.time_ns())
+        self.save()
+
+    def _stable(self, provider):
+        first = scan(provider, self.p.scope)
+        second = scan(provider, self.p.scope)
+        if token(first) != token(second):
+            raise Held("inventory changed during scan")
+        return second
+
+    def _current(self, entry):
+        for stem, sha in entry["files"].items():
+            path = self.pub.generated / (stem + ".md")
+            if (
+                path.is_symlink()
+                or not path.is_file()
+                or digest(path.read_bytes().decode()) != sha
+            ):
+                return False
+        return True
+
+    def _emit(self, key, payload):
+        if isinstance(payload, Page):
+            pages = (payload,)
+        else:
+            pages = self.reason.synthesize(payload, group_id=key)
+        if not pages:
+            raise Held("insufficient grounded material")
+        names = {p.id: basename(self.p.scope, p) for p in pages}
+        refs = (
+            {r for r in payload.citations}
+            if isinstance(payload, Page)
+            else {e.ref for e in payload}
+        )
+        if len(names) != len(pages) or any(not set(p.citations) <= refs for p in pages):
+            raise Held("unresolved generated reference")
+
+        def resolve(m):
+            if m[1] not in names:
+                raise Held("missing generated link")
+            return "[[" + names[m[1]]
+
+        outputs = {}
+        links = {}
+        for page in pages:
+            if page.origin == "derived":
+                page = replace(
+                    page, body=re.sub(r"\[\[generated:([^|\]]+)", resolve, page.body)
+                )
+            stem, changed, sha = self.pub.publish(page)
+            outputs[stem] = sha
+            if page.kind == "synthesis":
+                links.update({r.unit_id: stem for r in page.citations})
+        return {"revision": revision(payload), "files": outputs, "links": links}
+
+    @staticmethod
+    def _intent(group):
+        # A fallback link alone must never resurrect a rejected comparison.
+        return fingerprint(
+            [
+                (e.target.path, e.target.text, e.citations, e.rationale)
+                for e in group.edits
+            ]
+        )
+
+    def _basis(self, group):
+        return fingerprint(
+            [
+                group.id,
+                sorted(
+                    {
+                        self.data["completed"]
+                        .get("source/" + r.source_id, {})
+                        .get("revision", "")
+                        for e in group.edits
+                        for r in e.citations
+                    }
+                ),
+            ]
+        )
+
+    def _plan(self, inv):
+        d = self.data
+        links = {}
+        for key, value in sorted(d["completed"].items(), reverse=True):
+            if key.startswith("source/") and key not in d["holds"]:
+                links.update(value["links"])
+        pending = {}
+        if self.editor:
+            result = self.editor.plan_edits(inv.evidence, self.pub.passages(), links)
+            if result.status != Status.COMPLETE:
+                d["holds"]["editor"] = result.reason
+            else:
+                for group in result.items:
+                    if (
+                        self._intent(group) not in d["declined"]
+                        and group.id not in d["applied"].values()
+                        and not self.pub.withdrawn(group)
+                        and self._basis(group) not in d.get("reversals", [])
+                    ):
+                        pending[group.id] = to_dict(group)
+        d["pending"] = pending
+        supports = {
+            r
+            for group in pending.values()
+            for e in from_dict(EditGroup, group).edits
+            for r in e.citations
+        }
+        d["support"] = [
+            {
+                "ref": to_dict(e.ref),
+                "text": e.text,
+                "span": [0, len(e.text)],
+                "conditions": e.conditions,
+            }
+            for e in inv.evidence
+            if e.ref in supports
+        ]
+        refs = {e.ref for e in inv.evidence}
+        for approval, group in self.pub.history():
+            if not self.pub.intact(approval):
+                d["holds"]["edit/" + approval] = (
+                    "applied target moved or changed; review links"
+                )
+            if any(not set(e.citations) <= refs for e in group.edits):
+                d["holds"]["edit/" + approval] = (
+                    "source withdrawn or changed; review applied text"
+                )
+
+    def cycle(self, provider, batch):
+        if batch <= 0:
+            raise ValueError("batch must be positive")
+        self.start()
+        d = self.data
+        try:
+            inv = self._stable(provider)
+            version = token(inv)
+            tasks = dict(work(inv))
+            previous_holds = d["holds"]
+            d["holds"] = {"page/" + h.id: h.reason for h in inv.holds}
+            completed = d["completed"]
+            intents = d.setdefault("intents", {})
+            available = {(e.ref.source_id, e.ref.unit_id) for e in inv.evidence}
+            for key in (completed.keys() | intents.keys()) - tasks.keys():
+                d["holds"].setdefault(
+                    key, "absent from complete inventory; review deletion separately"
+                )
+            for key in tasks:
+                pinned = completed.get(key, {}).get("dependencies", []) + intents.get(
+                    key, []
+                )
+                if any(tuple(pair) not in available for pair in pinned):
+                    d["holds"][key] = (
+                        "previous supporting unit withdrawn; review deletion separately"
+                    )
+            queue = [
+                k
+                for k, v in tasks.items()
+                if k not in d["holds"]
+                and (
+                    k in intents
+                    or k not in completed
+                    or completed[k]["revision"] != revision(v)
+                    or not self._current(completed[k])
+                )
+            ]
+            # Continue past poison records before retrying blocked work.
+            queue.sort(key=lambda k: k in previous_holds)
+            d["remaining"] = len(queue)
+            d["phase"] = "publishing"
+            if version != d["checkpoint"]:
+                d["pending"] = {}
+            self.save()
+            started = time.monotonic()
+            done = 0
+            for key in queue:
+                if done >= batch:
+                    break
+                if self.stop.exists():
+                    break
+                try:
+                    payload = tasks[key]
+                    expected = (
+                        payload.citations
+                        if isinstance(payload, Page)
+                        else tuple(e.ref for e in payload)
+                    )
+                    if not self._verified(provider, expected):
+                        raise Held("changed before publication")
+                    if (
+                        isinstance(payload, Page)
+                        and token(scan(provider, self.p.scope)) != version
+                    ):
+                        raise Held("stock Page changed during verification")
+                    intents[key] = [[r.source_id, r.unit_id] for r in expected]
+                    self.save()
+                    entry = self._emit(key, payload)
+                    entry["dependencies"] = intents.pop(key)
+                    retired = (
+                        set(completed.get(key, {}).get("files", {}))
+                        - entry["files"].keys()
+                    )
+                    for stem in retired:
+                        d.setdefault("retired", {})[stem] = (
+                            "purpose changed; review superseded reference"
+                        )
+                    for stem in entry["files"]:
+                        d.get("retired", {}).pop(stem, None)
+                    completed[key] = entry
+                    d["remaining"] -= 1
+                    done += 1
+                    self.save()
+                except (Conflict, Held) as e:
+                    d["holds"][key] = str(e)
+            d["holds"].update(d.get("retired", {}))
+            emitted = time.monotonic()
+            if token(scan(provider, self.p.scope)) != version:
+                raise Held("changed during publication; reconciling")
+            if self.stop.exists():
+                d["phase"] = "paused"
+            elif d["remaining"] > len(set(queue) & d["holds"].keys()):
+                d["phase"] = "catching_up"
+            else:
+                self._plan(inv)
+                d["phase"] = "held" if d["holds"] else "settled"
+                d["checkpoint"] = version
+            self.save()
+            return {
+                **self.status(),
+                "processed": done,
+                "publication_seconds": emitted - started,
+                "review_seconds": time.monotonic() - started,
+            }
+        except (Held, OSError, TimeoutError, ValueError) as err:
+            d["phase"] = "retry"
+            d["pending"] = {}
+            d["holds"]["inventory"] = (
+                str(err) if isinstance(err, Held) else "read or validation failure"
+            )
+            self.save()
+            return {**self.status(), "processed": 0}
+
+    @staticmethod
+    def _verified(provider, refs):
+        answer = provider.resolve_evidence(refs)
+        if answer.status == Status.FAILED:
+            raise OSError("provider unavailable")
+        return (
+            answer.status == Status.COMPLETE
+            and len(answer.items) == len(refs)
+            and {e.ref for e in answer.items if e.valid} == set(refs)
+        )
+
+    def review(self):
+        reviews = []
+        for item in self.data["pending"].values():
+            group = from_dict(EditGroup, item)
+            refs = [to_dict(r) for e in group.edits for r in e.citations]
+            support = [s for s in self.data["support"] if s["ref"] in refs]
+            reviews.append({**self.pub.review(group), "evidence": support})
+        return reviews
+
+    def reject(self, gid):
+        if gid in self.data["pending"]:
+            group = from_dict(EditGroup, self.data["pending"].pop(gid))
+            self.data["declined"].append(self._intent(group))
+            self.save()
+        return self.status()
+
+    def apply(self, provider, approval):
+        if approval in self.data["applied"]:
+            return "applied"
+        group = next(
+            (
+                from_dict(EditGroup, g)
+                for g in self.data["pending"].values()
+                if fingerprint(g) == approval
+            ),
+            None,
+        )
+        if not group:
+            raise Conflict("no matching approved group")
+
+        def verify(refs):
+            inv = self._stable(provider)
+            if (
+                not self._verified(provider, tuple(e.ref for e in inv.evidence))
+                or token(inv) != self.data["checkpoint"]
+                or not set(refs) <= {e.ref for e in inv.evidence}
+            ):
+                return False
+            if any(
+                not self._current(entry) for entry in self.data["completed"].values()
+            ):
+                return False
+            # Reconsider the whole current note context, including newly added guards.
+            self._plan(inv)
+            return group.id in self.data["pending"]
+
+        result = self.pub.apply(group, approval, verify)
+        self.reconcile_journal()
+        return result
+
+    def rollback(self, approval):
+        previous = next((g for a, g in self.pub.history() if a == approval), None)
+        result = self.pub.rollback(approval)
+        if previous:
+            self.data.setdefault("reversals", []).append(self._basis(previous))
+        self.reconcile_journal()
+        return result
