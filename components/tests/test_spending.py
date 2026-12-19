@@ -242,3 +242,23 @@ def test_bulk_requires_canary_and_resume_keeps_one_shared_ceiling(
     )
     assert execute("bulk", "bulk") == full and len(calls) == 2
     assert len(list(profile.state.glob("*.draft.json"))) == 2
+
+
+@pytest.mark.parametrize(
+    "test",
+    [
+        "A test could be used to test the finding.",
+        "Check the procedure without further detail.",
+    ],
+)
+def test_unactionable_or_repeated_draft_does_not_unlock_bulk(test):
+    with pytest.raises(Held):
+        budget.check_draft(
+            json.dumps(
+                {
+                    "interpretation": "The record describes a difference.",
+                    "uncertainty": "Check the procedure without further detail.",
+                    "test": test,
+                }
+            )
+        )

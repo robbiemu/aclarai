@@ -63,7 +63,11 @@ def _keyed_prompt(records):
     try:
         component("reasoning", "synthesize").synthesize(records, model=capture)
     except Captured:
-        return prompts[0]
+        return (
+            "Use three distinct statements. Start the test with an action verb such as "
+            "Compare, Measure, Repeat or Vary. Specify the intervention and what to observe.\n"
+            + prompts[0]
+        )
     except ValueError:
         return None
 
@@ -335,6 +339,26 @@ class Ledger:
                 ) from None
 
 
+def check_draft(result):
+    """Hold vacuous drafts before the canary can unlock further dispatches.
+
+    This conservative screen does not establish factual correctness. A person
+    still needs to inspect the actual observation and the suggested experiment.
+    """
+    reading = json.loads(result)
+    sections = [
+        reading[key].strip().casefold().rstrip(".")
+        for key in ("interpretation", "uncertainty", "test")
+    ]
+    if len(set(sections)) != len(sections) or not re.match(
+        r"(?:adapt|add|alter|assign|audit|blind|change|check|collect|compare|conduct|control|count|disable|enable|evaluate|examine|exclude|hold|include|inject|introduce|isolate|log|match|measure|monitor|observe|omit|randomi[sz]e|record|remove|repeat|replace|replicate|rerun|run|sample|simulate|split|test|track|vary|verify|withhold)\b",
+        sections[-1],
+    ):
+        raise Held(
+            "draft lacks a distinct, action-led test; inspect the recorded result"
+        )
+
+
 def run_approved(profile, reader, plan, approval, key_file, stage, *, transport=None):
     """Explicit future canary or bulk. No publication or private-note input here."""
     manifest, tasks = prepare(scan(reader, profile.scope), plan)
@@ -395,6 +419,7 @@ def run_approved(profile, reader, plan, approval, key_file, stage, *, transport=
             drafts = component("reasoning", "synthesize").synthesize(
                 records, group_id=name, model=lambda _: result
             )
+            check_draft(result)
             # Local candidates only. The reviewed workflow must confirm currentness before use.
             from aclarai_obsidian import atomic_file
 

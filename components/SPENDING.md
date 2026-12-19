@@ -84,6 +84,9 @@ its billing independently.
    approval accounting for those charges. Back up the closed ledger securely
    and never resume from an older snapshot that could forget a dispatch.
 5. Returned readings pass the same schema and citation-index validation as the
-   local synthetic model check. Outputs remain private candidate drafts.
+   local synthetic model check. The paid runner also holds duplicate sections
+   and test proposals lacking a recognized leading action verb. This can miss
+   weak answers or withhold unfamiliar wording. Failed canaries remain accounted
+   for and block progression. Outputs remain private candidate drafts.
    Review them against the original facts before any publication. This path
    has no note or graph writer. Local editing stays separate.
