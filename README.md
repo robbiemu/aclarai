@@ -1,130 +1,54 @@
 # aclarai
 
-[![CI](https://github.com/robbiemu/aclarai/workflows/CI/badge.svg)](https://github.com/robbiemu/aclarai/actions/workflows/ci.yml)
+**A local workspace for turning evidence into maintained Markdown.** Start with a Hindsight bank or a Neo4j partition. aclarai builds linked syntheses, concepts, subjects and topics, then proposes edits to existing paragraphs. Each proposal shows the supporting evidence and an exact diff. Approve or reject it as a group. Generated pages remain useful even when you reject every edit.
 
-aclarai is an AI-powered knowledge system designed to transform your scattered digital conversations (from chats, meeting transcripts, AI interactions, etc.) into a deeply interconnected and organized knowledge base directly within your Obsidian vault. It acts as an intelligent assistant that reads, understands, and links your conversational data, making it instantly accessible and actionable.
+## Install the 0.2.0 beta
 
-**RECENT PROJECT RENAME** - When I started this project I named it clarifAI based on the name of a significant pattern I am making use of to select concepts: Microsoft's [claimify](https://arxiv.org/abs/2502.10855). However, [clarifai](https://www.clarifai.com) is its own AI-focused company with a trademark, as well as significant [open source contributions](https://github.com/clarifai). I'm not even 50% of my way through the MVP, not a single user has shown up to comment or contribute, so it is easy for me to rename the repo to something that will not be an issue. I am nearly certain that all necessary changes have been made. If you see that word anywhere in this repo please let me know.
+[Start with the coordinated GitHub Release](https://github.com/robbiemu/aclarai/releases). Use the PyPI commands below after the matching files are published, or follow the [verified offline installation](release/OFFLINE.md). The installation needs one Python environment and no source checkouts.
 
-## Monorepo Structure
+In an empty directory outside any Obsidian vault, use standard CPython 3.11–3.14 on macOS or Linux.
 
-This repository is a monorepo containing the various services and shared libraries that constitute the aclarai system. This structure helps in managing dependencies and streamlining the development process across different components.
-
-The main components are:
-
-*   **`services/`**: Contains the individual microservices that make up aclarai's backend and UI.
-    *   **`aclarai-core/`**: The main processing engine for ingestion, claim extraction, summarization, concept linking, and interaction with databases (vector store and knowledge graph).
-    *   **`vault-watcher/`**: Monitors the Obsidian vault for Markdown file changes, emitting notifications to keep the system synchronized with the vault content.
-    *   **`scheduler/`**: Runs periodic background jobs like concept hygiene, embedding refreshes, reprocessing dirty blocks, and vault-graph synchronization.
-    *   **`aclarai-ui/`**: The user interface for aclarai, likely for importing data, managing configurations, and viewing system status/outputs.
-*   **`shared/`**: Contains shared Python modules, data models, and utilities for use across different services.
-*   **`docs/`**: Contains all project documentation, including technical overviews, architecture decision records, and product definitions.
-
-## Technology Stack
-
-*   **Language:** Python 3.11+
-*   **Package Management:** uv
-*   **Code Quality:** Ruff, MyPy (setup pending), pre-commit
-*   **Testing:** pytest with coverage (setup pending)
-*   **Databases:** Neo4j (graph), PostgreSQL (vector store)
-*   **Message Broker:** RabbitMQ
-*   **Containerization:** Docker & Docker Compose
-
-## Development
-
-### Getting Started
-
-1. **Clone the repository:**
-   ```bash
-   git clone https://github.com/robbiemu/aclarai.git
-   cd aclarai
-   ```
-
-2. **Set up the environment:**
-   ```bash
-   cp .env.example .env
-   # Edit .env with your configuration
-   ```
-
-3. **Install dependencies:**
-   ```bash
-   pip install -e ".[dev]"
-   ```
-
-4. **Run the stack:**
-   ```bash
-   docker compose up -d
-   ```
-
-### Continuous Integration
-
-This project uses GitHub Actions for continuous integration. The CI pipeline automatically runs on every push and pull request to the `main` branch.
-
-#### CI Pipeline Overview
-
-The CI workflow includes four separate jobs for clear separation of concerns:
-
-1. **Lint and Format:**
-   - **Ruff linting:** Ensures code follows style and quality standards
-   - **Ruff formatting:** Validates code formatting consistency
-   - **MyPy type checking:** Validates type annotations (currently permissive)
-
-2. **Security Scan:**
-   - **Bandit security scanning:** Checks for common security vulnerabilities
-   - **Configured to minimize false positives:** Uses `.bandit` config to skip assert usage in tests and intentional 0.0.0.0 bindings for containerized apps
-
-3. **Testing:**
-   - **Unit tests:** Runs all test suites across services using pytest
-   - **Coverage reporting:** Monitors test coverage for the codebase
-
-4. **Docker Validation:**
-   - **Individual service builds:** Validates each service's Dockerfile
-   - **Docker Compose validation:** Ensures the full stack configuration is valid
-   - **Multi-service build:** Tests building all services together
-
-#### Running CI Checks Locally
-
-You can run the same checks locally before submitting a pull request:
-
-```bash
-# Code quality checks
-ruff check .
-ruff format --check .
-mypy .
-
-# Security scan
-bandit -r . -c .bandit
-
-# Run tests
-python -m pytest
-
-# Docker validation
-docker compose config
-docker compose build
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install aclarai
+aclarai init
+aclarai doctor --offline
 ```
 
-#### Pre-commit Hooks
+`init` guides you through one backend, private credential file paths and local editing preferences. It creates a new `.aclarai/` workspace. You can run the offline checks before obtaining credentials. An existing, authorized reader is required for the next steps.
 
-This project uses pre-commit hooks to ensure code quality. Install them with:
-
-```bash
-pre-commit install
+```sh
+aclarai doctor
+aclarai preview
+aclarai backfill --batch 10 --cycles 1
+aclarai status
+aclarai resume
+aclarai review
 ```
 
-The hooks will automatically run the same checks that are performed in CI.
+Use `aclarai follow` for foreground updates and `aclarai stop` from another terminal in the same directory. Start with a small disposable scope. A batch limits work per cycle. Each reconciliation still reads the full authorized inventory. Nothing enrolls a watcher, sends notes to an API or applies an edit automatically.
 
-## Documentation
+| Choose one install | What you get |
+| --- | --- |
+| `pip install aclarai` | Hindsight reader, reasoning, editor and reviewed scratch publication |
+| `pip install 'aclarai[neo4j]'` | Also select a Neo4j partition and use the graph driver |
+| `pip install 'aclarai[extraction]'` | Also convert raw material and inject a local completion model through the Python API |
+| `pip install 'aclarai[full]'` | Both optional client capabilities |
 
-Detailed project documentation, including architectural decisions, technical specifications, and sprint plans, can be found in the [`docs/`](./docs/) directory. The main entry point for documentation is [`docs/README.md`](./docs/README.md).
+All profiles keep one authority per workspace. Existing Hindsight knowledge bypasses raw extraction. Servers, DSPy optimization, the legacy services and the [administrator-installed Hindsight extension](https://github.com/robbiemu/aclarai-hindsight/tree/main/server) have independent lifecycles. The extension enables reviewed relationships where native reads are insufficient. The standard client never installs it.
 
-## License
+## Operate and upgrade
 
-This project is licensed under the GNU Lesser General Public License Version 3. See the [LICENSE](LICENSE) file for details.
+- [Workspace commands and configuration](components/README.md) cover scoping, reader grants, review, applying changes, rollback and evidence history.
+- [Migration and cold restore](docs/migration.md) cover earlier private builds. Keep the old environment and a complete backup. Both earlier and current packages own the same launcher.
+- [Spending controls](components/SPENDING.md) describe the optional, separately authorized API path. `aclarai estimate --example` runs locally with synthetic data and zero authorized spend.
+- [Component and duplication audit](docs/architecture-audit.md) identifies the implementation owners and the compatibility code left in this repository.
 
-## Component workspaces
+This beta targets isolated scratch workspaces. It does not claim production vault safety, arbitrary-language interpretation or complete recovery of facts already deleted from a provider. The reader verifies citations and holds incomplete work. Humans decide about proposed changes.
 
-The [v1 workspace command and installation guide](components/README.md) covers
-independent Hindsight and Neo4j profiles, local publication, review and recovery.
-The legacy graph services now use the adjacent aclarai-contracts and
-aclarai-neo4j checkouts. Keep those beside this repository for uv and Compose
-builds. Use the separate components environment for a Hindsight-only install.
+## Contribute
+
+The distributable host lives in [components](components/pyproject.toml). The top-level Python project, `shared/` and `services/` support existing service callers. Install those in a separate development environment only. See [build, test and release](release/README.md), [legacy Compose](docs/DOCKER_COMPOSE_USAGE.md), [documentation](docs/README.md) and the [changelog](CHANGELOG.md).
+
+The [compatibility manifest](components/src/aclarai/compatibility.json) pins exact package versions and contract API 1. The release asset adds source revisions and wheel hashes. The project uses [GNU LGPL version 3](LICENSE) with the incorporated [GNU GPL version 3](components/COPYING). The optional extraction pipeline draws on [Claimify research](https://arxiv.org/abs/2502.10855).

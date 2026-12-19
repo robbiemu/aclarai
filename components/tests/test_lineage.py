@@ -203,6 +203,25 @@ def test_disappearing_candidate_never_skips_over_an_extraction(tmp_path):
         assert ws.lineage(DOC) == draft
 
 
+def test_cold_restore_check_reads_every_history_revision(tmp_path):
+    config = profile(tmp_path)
+    with Workspace(config) as ws:
+        old = advance(ws, Reader(FIRST))
+        current = advance(ws, Reader(SECOND))
+    assert old["head"] != current["head"]
+    restored = Workspace(config)
+    summary = restored.status(verify_history=True)
+    assert summary["history_sources_verified"] == 1
+    assert "history" not in summary
+    previous = config.state / "lineage-v1" / (old["head"] + ".json")
+    saved = tmp_path / "saved"
+    previous.replace(saved)
+    with pytest.raises(FileNotFoundError):
+        restored.status(verify_history=True)
+    saved.replace(previous)
+    assert restored.status(verify_history=True) == summary
+
+
 @pytest.mark.parametrize("unsafe", ["link", "hardlink", "public", "foreign"])
 def test_unsafe_journal_objects_block_resolution(tmp_path, unsafe):
     config = profile(tmp_path)

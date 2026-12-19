@@ -8,9 +8,24 @@ import os
 import re
 import time
 from collections import defaultdict
+from collections.abc import Iterator
 from dataclasses import replace
+from typing import NotRequired, Self, TypeAlias, TypedDict
 
-from aclarai_contracts import EditGroup, Hold, Page, Status, from_dict, to_dict
+from aclarai_contracts import (
+    Continuity,
+    EditGroup,
+    Evidence,
+    Hold,
+    Inventory,
+    Knowledge,
+    Page,
+    Ref,
+    Scope,
+    Status,
+    from_dict,
+    to_dict,
+)
 from aclarai_obsidian import (
     Conflict,
     Publisher,
@@ -21,24 +36,60 @@ from aclarai_obsidian import (
 )
 
 from .lineage import JournalStore
-from .profile import component
+from .profile import Profile, component
 
 PROCESSING = "v1.0.1"
 KINDS = {"synthesis", "concept", "topic", "subject"}
+_Payload: TypeAlias = Page | tuple[Evidence, ...]
+
+
+class _Publication(TypedDict):
+    revision: str
+    files: dict[str, str]
+    links: dict[str, str]
+    dependencies: NotRequired[list[list[str]]]
+
+
+class _Head(TypedDict):
+    head: str
+    pending: int
+    without_target: int
+
+
+class _Progress(TypedDict):
+    identity: str
+    completed: dict[str, _Publication]
+    holds: dict[str, str]
+    pending: dict[str, dict[str, object]]
+    declined: list[str]
+    applied: dict[str, str]
+    checkpoint: str | None
+    remaining: int
+    phase: str
+    started_before_scan: NotRequired[int]
+    lineage: NotRequired[dict[str, _Head]]
+    lineage_checkpoint: NotRequired[str]
+    lineage_root: NotRequired[str]
+    superseded: NotRequired[dict[str, dict[str, object]]]
+    reversals: NotRequired[list[str]]
+    support: NotRequired[list[dict[str, object]]]
+    intents: NotRequired[dict[str, list[list[str]]]]
+    retired: NotRequired[dict[str, str]]
 
 
 class Held(ValueError):
     """An incomplete read cannot authorize a destructive inference."""
 
 
-def fingerprint(data):
-    return digest(canonical(data))
+def fingerprint(data: object) -> str:
+    value: str = digest(canonical(data))
+    return value
 
 
-def validated(inv, scope):
+def validated(inv: Inventory, scope: Scope) -> Inventory:
     if not inv.complete or inv.scope != scope:
         raise Held("incomplete or unauthorized inventory")
-    records = {}
+    records: dict[tuple[Scope, str, str], Evidence] = {}
     for item in inv.evidence:
         if (
             item.ref.scope != scope
@@ -80,7 +131,7 @@ def validated(inv, scope):
     originals = component("reasoning", "originals").originals(items)
     if originals.status != Status.COMPLETE:
         raise Held("unresolved source evidence")
-    pages = {}
+    pages: dict[str, Page] = {}
     refs = {e.ref for e in items}
     held = {h.id for h in inv.holds}
     for page in inv.pages:
@@ -112,7 +163,7 @@ def validated(inv, scope):
     )
 
 
-def token(inv):
+def token(inv: Inventory) -> str:
     # Ignore transport cursors, read times and cosmetic renames.
     return fingerprint(
         [
@@ -124,15 +175,15 @@ def token(inv):
     )
 
 
-def work(inv):
-    grouped = defaultdict(list)
+def work(inv: Inventory) -> Iterator[tuple[str, _Payload]]:
+    grouped: defaultdict[str, list[Evidence]] = defaultdict(list)
     for e in inv.evidence:
         if not e.sources:
             grouped[e.ref.source_id].append(e)
     # Consolidation can establish a new neighborhood across several documents.
     # Use its grounding, never the paraphrase as an extra observation.
     by_ref = {e.ref: e for e in inv.evidence}
-    seen = set()
+    seen: set[tuple[Ref, ...]] = set()
     for e in inv.evidence:
         if e.kind == "observation" and len({r.source_id for r in e.sources}) > 1:
             key = tuple(sorted(e.sources, key=canonical))
@@ -145,7 +196,7 @@ def work(inv):
         yield "page/" + page.id, page
 
 
-def revision(payload):
+def revision(payload: _Payload) -> str:
     return fingerprint(
         [
             PROCESSING,
@@ -156,11 +207,11 @@ def revision(payload):
     )
 
 
-def scan(provider, scope):
+def scan(provider: Knowledge, scope: Scope) -> Inventory:
     return validated(provider.inventory(), scope)
 
 
-def preview(provider, scope):
+def preview(provider: Knowledge, scope: Scope) -> dict[str, object]:
     inv = scan(provider, scope)
     return {
         "fingerprint": token(inv),
@@ -173,7 +224,7 @@ def preview(provider, scope):
 
 
 class Workspace:
-    def __init__(self, profile):
+    def __init__(self, profile: Profile) -> None:
         self.p = profile
         component("obsidian", "Publisher")
         self.reason = component("reasoning", "synthesize", "originals")
@@ -188,7 +239,7 @@ class Workspace:
         self.stop = self.state / "STOP"
         self.journal = JournalStore(profile.scope, self.state)
 
-    def __enter__(self):
+    def __enter__(self) -> Self:
         self.lock = (self.state / "lock").open("a+")
         try:
             fcntl.flock(self.lock, fcntl.LOCK_EX)
@@ -215,13 +266,13 @@ class Workspace:
             self.lock.close()
             raise
 
-    def __exit__(self, *exc):
+    def __exit__(self, *exc) -> None:
         self.lock.close()
 
-    def read(self):
+    def read(self) -> _Progress:
         identity = fingerprint([self.p.scope, str(self.p.vault)])
         if self.file.exists():
-            data = json.loads(self.file.read_bytes())
+            data: _Progress = json.loads(self.file.read_bytes())
             if data["identity"] != identity:
                 raise Held("workspace migration requires explicit identity mapping")
             if ("lineage" in data or "lineage_root" in data) and data.get(
@@ -243,31 +294,32 @@ class Workspace:
             "phase": "new",
         }
 
-    def save(self):
+    def save(self) -> None:
         old = self.file.read_text() if self.file.exists() else None
         new = canonical(self.data)
         if old != new:
             atomic_file(self.state, self.file, new, old)
 
-    def _commit_lineage(self, version, heads):
+    def _commit_lineage(self, version, heads) -> None:
         self.data["lineage"] = heads
         self.data["lineage_checkpoint"] = version
         self.data["lineage_root"] = fingerprint([self.data["identity"], version, heads])
 
-    def reconcile_journal(self):
+    def reconcile_journal(self) -> None:
         applied = {a: g.id for a, g in self.pub.history()}
         for gid in applied.values():
             self.data["pending"].pop(gid, None)
         self.data["applied"] = applied
         self.save()
 
-    def status(self):
+    def status(self, *, verify_history: bool = False) -> dict[str, object]:
         d = self.read()
-        return {
-            **{
-                k: d[k]
-                for k in ("phase", "remaining", "checkpoint", "holds", "applied")
-            },
+        summary: dict[str, object] = {
+            "phase": d["phase"],
+            "remaining": d["remaining"],
+            "checkpoint": d["checkpoint"],
+            "holds": d["holds"],
+            "applied": d["applied"],
             "paused": self.stop.exists(),
             "superseded_for_review": sorted(d.get("superseded", {})),
             "lineage_for_review": {
@@ -284,20 +336,29 @@ class Workspace:
             "completed": len(d["completed"]),
             "pending": list(d["pending"]),
         }
+        if verify_history:
+            heads = d.get("lineage", {})
+            for source, row in heads.items():
+                plugin = self.journal.plugin
+                if plugin is None:
+                    raise Held("missing evidence history capability")
+                plugin.describe(source, row["head"])
+            summary["history_sources_verified"] = len(heads)
+        return summary
 
-    def start(self):
+    def start(self) -> None:
         self.data["phase"] = "scanning"
         self.data.setdefault("started_before_scan", time.time_ns())
         self.save()
 
-    def _stable(self, provider):
+    def _stable(self, provider: Knowledge) -> Inventory:
         first = scan(provider, self.p.scope)
         second = scan(provider, self.p.scope)
         if token(first) != token(second):
             raise Held("inventory changed during scan")
         return second
 
-    def _current(self, entry):
+    def _current(self, entry: _Publication) -> bool:
         for stem, sha in entry["files"].items():
             path = self.pub.generated / (stem + ".md")
             if (
@@ -308,14 +369,15 @@ class Workspace:
                 return False
         return True
 
-    def _emit(self, key, payload):
+    def _emit(self, key: str, payload: _Payload) -> _Publication:
+        pages: tuple[Page, ...]
         if isinstance(payload, Page):
             pages = (payload,)
         else:
             pages = self.reason.synthesize(payload, group_id=key)
         if not pages:
             raise Held("insufficient grounded material")
-        names = {p.id: basename(self.p.scope, p) for p in pages}
+        names: dict[str, str] = {p.id: basename(self.p.scope, p) for p in pages}
         refs = (
             set(payload.citations)
             if isinstance(payload, Page)
@@ -324,13 +386,13 @@ class Workspace:
         if len(names) != len(pages) or any(not set(p.citations) <= refs for p in pages):
             raise Held("unresolved generated reference")
 
-        def resolve(m):
+        def resolve(m: re.Match[str]) -> str:
             if m[1] not in names:
                 raise Held("missing generated link")
             return "[[" + names[m[1]]
 
-        outputs = {}
-        links = {}
+        outputs: dict[str, str] = {}
+        links: dict[str, str] = {}
         prepared = []
         for page in pages:
             if page.origin == "derived":
@@ -347,7 +409,7 @@ class Workspace:
         return {"revision": revision(payload), "files": outputs, "links": links}
 
     @staticmethod
-    def _intent(group):
+    def _intent(group: EditGroup) -> str:
         # A fallback link alone must never resurrect a rejected comparison.
         return fingerprint(
             [
@@ -356,15 +418,18 @@ class Workspace:
             ]
         )
 
-    def _basis(self, group):
+    def _basis(self, group: EditGroup) -> str:
+        def source_revision(source_id: str) -> str:
+            completed = self.data["completed"]
+            key = "source/" + source_id
+            return completed[key].get("revision", "") if key in completed else ""
+
         return fingerprint(
             [
                 group.id,
                 sorted(
                     {
-                        self.data["completed"]
-                        .get("source/" + r.source_id, {})
-                        .get("revision", "")
+                        source_revision(r.source_id)
                         for e in group.edits
                         for r in e.citations
                     }
@@ -372,7 +437,7 @@ class Workspace:
             ]
         )
 
-    def _plan(self, inv):
+    def _plan(self, inv: Inventory) -> None:
         d = self.data
         links = {}
         for key, value in sorted(d["completed"].items(), reverse=True):
@@ -425,7 +490,7 @@ class Workspace:
                     "source withdrawn or changed; review applied text"
                 )
 
-    def _replacement(self, key, prior, payload, inv):
+    def _replacement(self, key, prior, payload, inv) -> bool:
         """A provider may authorize a new source synthesis, never an applied edit."""
         if not key.startswith("source/") or not prior or inv.holds:
             return False
@@ -442,7 +507,7 @@ class Workspace:
             for r in edit.citations
         )
 
-    def _archive(self, key, entry):
+    def _archive(self, key: str, entry: _Publication) -> None:
         # Retain immutable last-good bytes and the old dependency set before
         # publishing a new document revision. Recovery can resume the same intent.
         archive = self.state / "superseded" / fingerprint([key, entry["revision"]])
@@ -464,7 +529,7 @@ class Workspace:
             "previous": entry,
         }
 
-    def cycle(self, provider, batch):
+    def cycle(self, provider: Knowledge, batch: int) -> dict[str, object]:
         if batch <= 0:
             raise ValueError("batch must be positive")
         self.start()
@@ -484,9 +549,9 @@ class Workspace:
                 )
             replacements = set()
             for key in tasks:
-                pinned = completed.get(key, {}).get("dependencies", []) + intents.get(
-                    key, []
-                )
+                pinned = (
+                    completed[key].get("dependencies", []) if key in completed else []
+                ) + intents.get(key, [])
                 if any(tuple(pair) not in available for pair in pinned):
                     if self._replacement(key, completed.get(key), tasks[key], inv):
                         replacements.add(key)
@@ -514,7 +579,7 @@ class Workspace:
             self.save()
             started = time.monotonic()
             done = 0
-            verified = set()
+            verified: set[Ref] = set()
             verification_failed = False
             for key in queue:
                 if done >= batch:
@@ -545,10 +610,10 @@ class Workspace:
                     self.save()
                     entry = self._emit(key, payload)
                     entry["dependencies"] = intents.pop(key)
-                    retired = (
-                        set(completed.get(key, {}).get("files", {}))
-                        - entry["files"].keys()
+                    old_files = (
+                        completed[key].get("files", {}) if key in completed else {}
                     )
+                    retired = set(old_files) - entry["files"].keys()
                     for stem in retired:
                         d.setdefault("retired", {})[stem] = (
                             "purpose changed; review superseded reference"
@@ -611,7 +676,7 @@ class Workspace:
             return {**self.status(), "processed": 0}
 
     @staticmethod
-    def _verified(provider, refs):
+    def _verified(provider: Knowledge, refs: tuple[Ref, ...]) -> bool:
         answer = provider.resolve_evidence(refs)
         if answer.status == Status.FAILED:
             raise OSError("provider unavailable")
@@ -621,21 +686,21 @@ class Workspace:
             and {e.ref for e in answer.items if e.valid} == set(refs)
         )
 
-    def _binding(self, source):
+    def _binding(self, source: str) -> tuple[Continuity, str]:
         binding = self.data.get("lineage", {}).get(source)
-        if not binding or not self.journal.plugin:
+        if not binding or not (plugin := self.journal.plugin):
             raise Held("no evidence history for this source")
-        return binding["head"]
+        return plugin, binding["head"]
 
-    def lineage(self, source):
+    def lineage(self, source: str) -> dict[str, object]:
         """Local history is a record of a scan. It cannot attest currentness."""
-        head = self._binding(source)
+        plugin, head = self._binding(source)
         return {
             "checkpoint": self.data["lineage_checkpoint"],
-            **self.journal.plugin.describe(source, head),
+            **plugin.describe(source, head),
         }
 
-    def _live_inventory(self, provider):
+    def _live_inventory(self, provider: Knowledge) -> Inventory:
         inv = self._stable(provider)
         version = token(inv)
         if (
@@ -648,30 +713,35 @@ class Workspace:
             raise Held("evidence changed or unverified, reconcile first")
         return inv
 
-    def resolve_identity(self, provider, source, logical_id):
+    def resolve_identity(
+        self, provider: Knowledge, source: str, logical_id: str
+    ) -> dict[str, object]:
         """Resolve only a logical ID. Never accept or redirect a native citation."""
-        head = self._binding(source)
+        plugin, head = self._binding(source)
         inv = self._live_inventory(provider)
-        result = self.journal.plugin.resolve(source, head, logical_id, inv, provider)
+        result: dict[str, object] | None = plugin.resolve(
+            source, head, logical_id, inv, provider
+        )
         if result and token(scan(provider, self.p.scope)) == self.data["checkpoint"]:
             return result
         raise Held("identity has no verified current binding")
 
     def relate(
         self,
-        provider,
-        source,
-        head,
-        relation,
-        before,
-        after,
-        confirm_occurrence=False,
-        base=None,
-    ):
-        if self._binding(source) != head:
+        provider: Knowledge,
+        source: str,
+        head: str,
+        relation: str,
+        before: list[str],
+        after: list[str],
+        confirm_occurrence: bool = False,
+        base: str | None = None,
+    ) -> dict[str, object]:
+        plugin, current_head = self._binding(source)
+        if current_head != head:
             raise Held("evidence review has changed")
         inv = self._live_inventory(provider)
-        result = self.journal.plugin.decide(
+        result: dict[str, object] = plugin.decide(
             source,
             head,
             inv,
@@ -690,7 +760,7 @@ class Workspace:
         self.save()
         return result
 
-    def review(self):
+    def review(self) -> list[dict[str, object]]:
         reviews = []
         for item in self.data["pending"].values():
             group = from_dict(EditGroup, item)
@@ -699,14 +769,14 @@ class Workspace:
             reviews.append({**self.pub.review(group), "evidence": support})
         return reviews
 
-    def reject(self, gid):
+    def reject(self, gid: str) -> dict[str, object]:
         if gid in self.data["pending"]:
             group = from_dict(EditGroup, self.data["pending"].pop(gid))
             self.data["declined"].append(self._intent(group))
             self.save()
         return self.status()
 
-    def apply(self, provider, approval):
+    def apply(self, provider: Knowledge, approval: str) -> str:
         if approval in self.data["applied"]:
             return "applied"
         group = next(
@@ -720,7 +790,7 @@ class Workspace:
         if not group:
             raise Conflict("no matching approved group")
 
-        def verify(refs):
+        def verify(refs: tuple[Ref, ...]) -> bool:
             inv = self._stable(provider)
             if (
                 not self._verified(provider, tuple(e.ref for e in inv.evidence))
@@ -736,13 +806,13 @@ class Workspace:
             self._plan(inv)
             return group.id in self.data["pending"]
 
-        result = self.pub.apply(group, approval, verify)
+        result: str = self.pub.apply(group, approval, verify)
         self.reconcile_journal()
         return result
 
-    def rollback(self, approval):
+    def rollback(self, approval: str) -> str:
         previous = next((g for a, g in self.pub.history() if a == approval), None)
-        result = self.pub.rollback(approval)
+        result: str = self.pub.rollback(approval)
         if previous:
             self.data.setdefault("reversals", []).append(self._basis(previous))
         self.reconcile_journal()

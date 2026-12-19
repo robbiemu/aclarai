@@ -1,4 +1,6 @@
-# Environment Variable Configuration Guide
+# Legacy service environment configuration
+
+For the installed client, use [workspace profiles](../components/README.md). The service settings below apply only to explicitly deployed legacy processes.
 
 This document explains how aclarai services handle environment variable injection and external database connections.
 

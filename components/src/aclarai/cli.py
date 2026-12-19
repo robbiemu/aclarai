@@ -6,15 +6,35 @@ import sys
 import time
 from pathlib import Path
 
-from .profile import Profile
-from .workflow import Workspace, preview
+from .onboarding import (
+    SetupError,
+    add_commands,
+    check_installation,
+    compatibility,
+    diagnose,
+    initialize,
+)
 
 
 def emit(value):
     print(json.dumps(value, ensure_ascii=False, sort_keys=True), flush=True)
 
 
-def run(args):
+def run(args) -> object:
+    if args.command not in {"doctor", "stop"}:
+        check_installation()
+    if args.command == "init":
+        return initialize(args)
+    if args.command == "estimate" and args.example:
+        from .budget import example
+
+        return example()
+    if args.command == "doctor":
+        return diagnose(args)
+
+    from .profile import Profile
+    from .workflow import Workspace, preview
+
     p = Profile.load(args.profile)
     cmd = args.command
     if cmd == "preview":
@@ -27,7 +47,7 @@ def run(args):
             return estimate(p, reader, Path(args.plan))
     space = Workspace(p)
     if cmd == "status":
-        return space.status()
+        return space.status(verify_history=args.verify_history)
     if cmd == "stop":
         space.stop.touch(mode=0o600)
         return space.status()
@@ -97,12 +117,38 @@ def run(args):
         return space.status()
 
 
-def main():
+class _Parser(argparse.ArgumentParser):
+    def __init__(self, *args, **kwargs):
+        kwargs["allow_abbrev"] = False
+        super().__init__(*args, **kwargs)
+
+    def error(self, _message):
+        # argparse's default errors may echo a mistyped secret or credential URI.
+        self.print_usage(sys.stderr)
+        self.exit(
+            2,
+            "Invalid arguments. See --help and supply only file references for credentials.\n",
+        )
+
+
+def main() -> int:
     os.umask(0o077)
-    parser = argparse.ArgumentParser(prog="aclarai")
-    parser.add_argument("--profile", required=True)
+    parser = _Parser(prog="aclarai")
+    version = compatibility()["distributions"]["aclarai"]["version"]
+    parser.add_argument("--version", action="version", version=f"aclarai {version}")
+    parser.add_argument(
+        "--profile",
+        default=".aclarai/profile.json",
+        help="workspace profile (default .aclarai/profile.json)",
+    )
     commands = parser.add_subparsers(dest="command", required=True)
-    for name in ("preview", "status", "stop", "review"):
+    add_commands(commands)
+    commands.add_parser("status").add_argument(
+        "--verify-history",
+        action="store_true",
+        help="read and validate each local evidence chain from the current checkpoint",
+    )
+    for name in ("preview", "stop", "review"):
         commands.add_parser(name)
     for name in ("backfill", "resume", "follow"):
         cmd = commands.add_parser(name)
@@ -112,7 +158,16 @@ def main():
         )
         cmd.add_argument("--interval", type=float, default=10)
         cmd.add_argument("--follow", action="store_true")
-    commands.add_parser("estimate").add_argument("--plan", required=True)
+    estimate = commands.add_parser(
+        "estimate", help="calculate costs without contacting a paid service"
+    )
+    source = estimate.add_mutually_exclusive_group(required=True)
+    source.add_argument("--plan", help="private plan for an authorized Hindsight scope")
+    source.add_argument(
+        "--example",
+        action="store_true",
+        help="one synthetic item, no connection or profile",
+    )
     history = commands.add_parser("lineage", help="inspect local evidence history")
     history.add_argument("source")
     history.add_argument(
@@ -143,14 +198,37 @@ def main():
     commands.add_parser("rollback").add_argument("approval")
     args = parser.parse_args()
     try:
-        result = run(args)
+        if args.command == "doctor":
+            import logging
+            import warnings
+
+            # Drivers can log connection details even if their caller handles errors.
+            previous = logging.root.manager.disable
+            try:
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore")
+                    logging.disable(logging.CRITICAL)
+                    result = run(args)
+            finally:
+                logging.disable(previous)
+        else:
+            result = run(args)
         emit(result)
+        if args.command == "doctor":
+            return 0 if isinstance(result, dict) and result["ok"] else 2
         return 2 if isinstance(result, dict) and result.get("phase") == "retry" else 0
     except Exception as exc:
         # Never echo remote bodies, credentials or private paths.
-        from .workflow import Conflict, Held
+        reason = type(exc).__name__
+        if isinstance(exc, SetupError):
+            reason = str(exc)
+        elif (
+            args.command not in ("init", "doctor") and "aclarai.workflow" in sys.modules
+        ):
+            from .workflow import Conflict, Held
 
-        reason = str(exc) if isinstance(exc, (Held, Conflict)) else type(exc).__name__
+            if isinstance(exc, (Held, Conflict)):
+                reason = str(exc)
         print(json.dumps({"held": reason}), file=sys.stderr)
         return 2
 

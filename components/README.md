@@ -1,47 +1,50 @@
-# Scoped workspaces
+# aclarai 0.2.0
 
-This is the 1.1 command host. Keep the existing services and the workspace CLI
-in separate environments. The CLI does not start a watcher, scheduler or queue.
-A workspace selects one provider. There is no background graph synchronization.
+Turn a scoped knowledge inventory into linked Markdown and proposals for human review. Use one Hindsight bank or one Neo4j partition per workspace. Local backfill and foreground updates share the same evidence checks, recovery and publication process.
 
-## Install locally
+## Start a workspace
 
-Use Python 3.11+ with all component checkouts beside the core checkout. From
-the core repository, install the selected profile in a new environment outside
-the source tree. For example, with a Python 3.12 interpreter:
+Use an empty directory outside any vault and a fresh virtual environment with standard CPython 3.11–3.14 on macOS or Linux. Use these PyPI commands once the coordinated release is published. The [GitHub Release](https://github.com/robbiemu/aclarai/releases) also provides a hash-checked [offline kit](https://github.com/robbiemu/aclarai/blob/v0.2.0/release/OFFLINE.md). No repository checkout is required.
 
 ```sh
-ROOT=$PWD
-LAB=$(mktemp -d)
-LAB=$(cd "$LAB" && pwd -P)
-python3.12 -m venv "$LAB/env"
-"$LAB/env/bin/python" -m pip install ../aclarai-contracts ../aclarai-reasoning \
-  ../aclarai-editor ../aclarai-obsidian ../aclarai-hindsight './components[hindsight]'
-cd "$LAB"
-mkdir -m 700 scratch
-touch scratch/.aclarai-scratch
-"$LAB/env/bin/aclarai" --help
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install aclarai
+python -m pip check
+aclarai init
+aclarai doctor --offline
 ```
 
-For the graph profile substitute the local aclarai-neo4j package and
-`./components[neo4j]` for the Hindsight package and extra. The graph
-distribution adds the driver. GDS remains an optional legacy service job.
-Use the provider's README for schema initialization, authentication,
-approved assertions, withdrawal and test procedures.
+The default includes the client, contracts, reasoning, editor, publisher and Hindsight reader. Choose one of the following commands in place of the default install when you need additional capabilities.
 
-Import and extraction are separate optional Python interfaces. Install
-aclarai-import to use `aclarai.raw.import_source`. Its default result is an
-attributed document. Also install the sibling aclarai_claimify package with
-its contracts extra and supply explicitly configured local components through
-the extraction argument to obtain candidates. Review and select any writes
-separately. The read-only path never performs extraction, retain or graph writes.
+| Install | Additional capability |
+|---|---|
+| `pip install 'aclarai[neo4j]'` | Neo4j reader and driver |
+| `pip install 'aclarai[extraction]'` | Raw conversion and injectable Claimify completion |
+| `pip install 'aclarai[full]'` | Both client options |
+
+`init` creates `.aclarai/profile.json`, `.aclarai/state/` and a marked `.aclarai/scratch/`. It refuses an existing workspace. Supply only paths to private reader files. No backend is contacted. For unattended setup in an empty directory, replace the guided step with `aclarai init --non-interactive`. The defaults describe a local Hindsight socket and a bank called `scratch`. No bank or credentials are created. Inspect the profile before connecting.
+
+For example, an administrator might provide a private reader and a tag for a trial. Choose the following initialization **instead of** the default. The parent of the new workspace must exist.
+
+```sh
+aclarai --profile trial/profile.json init --non-interactive --bank synthetic-study \
+  --tag trial --base-url "unix://$HOME/.config/aclarai/reader.sock" \
+  --token-file "$HOME/.config/aclarai/reader.token"
+aclarai --profile trial/profile.json doctor --offline
+```
+
+Select the profile before the subcommand on every invocation. A restricted broker may require `--diagnostic-limit 100` at initialization. The default probe requests one record per list and never widens scope on a denial. Use `--no-pages` to select facts only, `--no-incorporation` to disable paragraph proposals and `--extension` only if the service owner has enabled scoped relationships. The [separate server extension](https://github.com/robbiemu/aclarai-hindsight/tree/main/server) is never installed or activated by a client extra.
+
+For a graph workspace, use `aclarai init --backend neo4j` and supply the URI, database, reader user, password file and initialized partition name. Unattended initialization accepts `--uri`, `--database`, `--user`, `--password-file` and `--workspace`. Use a loopback connection or verified TLS. The [graph administrator guide](https://github.com/robbiemu/aclarai-neo4j) covers provisioning.
+
+`doctor --offline` checks the profile, file permissions and versions. It may succeed with a missing reader file and always leaves readiness false. `doctor` also tests bounded read access. It reports only diagnostic codes. Use `--require neo4j`, `--require extraction` or `--require full` to test an optional profile. A missing requirement, conflicting installation or failed read returns exit code 2. Run `preview` for full inventory checks. Use `estimate --example` for a local non-spending illustration.
+
+The optional Python function `aclarai.raw.import_source` accepts raw material for the graph path. With extraction installed, its default result is a document with source spans. Pass an explicit injected completion configuration for candidates. See the [Claimify example](https://github.com/robbiemu/aclarai_claimify). Neither graph writes nor extraction run automatically. Existing Hindsight knowledge goes directly through the reader. DSPy and optimization are separate expert extras.
 
 ## Configuration
 
-Create a private JSON profile outside the scratch vault. Replace the paths,
-scope and local credential reference with those issued for your disposable
-environment. Use absolute physical paths. An empty tags array means the whole
-authorized bank. All selected tags must be present.
+The following profile illustrates the format created by `init`. Use absolute physical paths and an independently authorized scope. An empty tag list means the whole authorized bank. Otherwise all selected tags must be present.
 
 ```json
 {
@@ -72,20 +75,19 @@ and unsupported features. The host refuses automatic workspace rebinding.
 
 ## Commands
 
-These examples use the disposable environment above with a profile at
-`$LAB/profile.json`. Run one foreground follower per workspace.
+These examples use the default profile in the current directory and the active virtual environment. Run one foreground follower per workspace. Set up a private reader before online checks.
 
 ```sh
-workspace_cli() { "$LAB/env/bin/aclarai" --profile "$LAB/profile.json" "$@"; }
-workspace_cli preview
-workspace_cli backfill --batch 10 --cycles 1
-workspace_cli status
-workspace_cli stop
-workspace_cli resume --batch 10
-workspace_cli follow --interval 10 --batch 10
-# From another terminal with the same LAB and function
-workspace_cli review
-workspace_cli stop
+aclarai doctor
+aclarai preview
+aclarai backfill --batch 10 --cycles 1
+aclarai status
+aclarai stop
+aclarai resume --batch 10
+aclarai follow --interval 10 --batch 10
+# From another terminal with the same directory and environment
+aclarai review
+aclarai stop
 ```
 
 Backfill runs to settlement by default. Use `--cycles 1` for a single bounded
@@ -109,9 +111,9 @@ paragraph diffs, source excerpts, supporting spans, revisions and approval
 digests. Discard a proposal by group ID or approve one exact digest.
 
 ```sh
-workspace_cli reject "$GROUP_ID"
-workspace_cli apply --approve "$REVIEW_DIGEST"
-workspace_cli rollback "$REVIEW_DIGEST"
+aclarai reject "$GROUP_ID"
+aclarai apply --approve "$REVIEW_DIGEST"
+aclarai rollback "$REVIEW_DIGEST"
 ```
 
 These are alternative decisions. No automatic application occurs. Recheck
@@ -125,6 +127,8 @@ rollback, or reconcile it manually from the private journal. Deletion is always
 a separate human decision. The host leaves last-good files in place.
 
 ## Recovery and verification
+
+After restoring a stopped workspace, run `aclarai status --verify-history` to validate each recorded evidence chain. This local check reads past revisions. It does not establish current source validity or verify every backup file.
 
 Keep the private 0700 state directory on the same filesystem as scratch.
 The progress file, staged output receipts, edit backups and any campaign
@@ -148,7 +152,7 @@ also require reconciliation. Never delete a previous revision automatically.
 
 ### Reviewing evidence after re-extraction
 
-Install the 1.1 contracts, Hindsight client and workspace together. On the next
+Install the coordinated versions together in a fresh environment. On the next
 complete authorized scan, existing workspaces start tracking currently visible
 facts. Historical revisions already missing from the provider cannot be
 recovered from a new scan. No additional service component is required.
@@ -158,17 +162,17 @@ the exact UUID and revision. A new UUID gets a distinct logical ID by default.
 The stock broker cannot attest to an exact source occurrence. Matching text
 can therefore suggest a candidate but cannot transfer an identity by itself.
 
-1. Check `workspace_cli status`. The `lineage_for_review` map counts pending
+1. Check `aclarai status`. The `lineage_for_review` map counts pending
    old units by source. Its `lineage_without_target` subset counts units with
    no remaining eligible successor. Unresolved historical decisions can
    coexist with a settled synthesis. Check publication holds separately.
-2. Run `workspace_cli lineage "$SOURCE"` in the trusted workspace. The
+2. Run `aclarai lineage "$SOURCE"` in the trusted workspace. The
    `current` array is local history as of the displayed checkpoint. Each
    entry includes a logical `id` and native `evidence.ref`. Inspect the last
    history entry's `open` batches. Each key is the earlier snapshot head
    and each value lists the eligible before and after native unit IDs.
 3. To resolve a logical ID now, run
-   `workspace_cli lineage "$SOURCE" --resolve "$LOGICAL_ID"`. This requires
+   `aclarai lineage "$SOURCE" --resolve "$LOGICAL_ID"`. This requires
    a fresh authorized inventory and exact current evidence. An obsolete or
    unverified ID cannot return a cached fact.
 4. Record a decision only after reviewing both revisions. Copy `HEAD` from
@@ -177,7 +181,7 @@ can therefore suggest a candidate but cannot transfer an identity by itself.
    time and reread the head after each change.
 
 ```sh
-workspace_cli relate "$SOURCE" --head "$HEAD" --base "$BASE" \
+aclarai relate "$SOURCE" --head "$HEAD" --base "$BASE" \
   --relation correction --before "$OLD_UNIT" --after "$NEW_UNIT"
 ```
 
@@ -210,20 +214,4 @@ directory separately after review. Never point an old workspace at a populated
 new backend without a verified migration. The optional server extension has its
 own owner-controlled backup and restore process.
 
-Run the tests below from the core checkout. Keep client and disposable server
-environments separate. The server test creates its own loopback instance.
-
-```sh
-"$LAB/env/bin/python" -m pip install pytest
-"$LAB/env/bin/python" -m pytest -q -o addopts= components/tests
-# SERVER_PYTHON is the disposable test interpreter from the provider README
-PYTHONPATH="$PWD/../aclarai-hindsight/tests" "$SERVER_PYTHON" \
-  components/tests/installed_hindsight.py "$LAB/env/bin/aclarai"
-```
-
-Both provider suites import the same scenarios.py. The independent editorial
-tests cover unfamiliar wording, contrary results and missing context. The
-local parser has bounded English coverage. It can abstain or miss paraphrases.
-The model probe prints one fabricated prompt without making a request. Given
-a separate synthetic JSON result file it checks that output via the same
-reasoning package. See [spending controls](SPENDING.md) for optional API work.
+See the [migration guide](https://github.com/robbiemu/aclarai/blob/v0.2.0/docs/migration.md) before changing versions. The [release guide](https://github.com/robbiemu/aclarai/blob/v0.2.0/release/README.md) covers isolated tests. Both provider suites use the same competing-explanations fixture. The local parser has bounded English coverage. It can abstain or miss paraphrases. See [spending controls](https://github.com/robbiemu/aclarai/blob/v0.2.0/components/SPENDING.md) for optional API work.

@@ -5,8 +5,9 @@ import os
 import re
 import tempfile
 from functools import cached_property
+from pathlib import Path
 
-from aclarai_contracts import Continuity
+from aclarai_contracts import Continuity, Scope
 from aclarai_obsidian import canonical
 
 from .profile import component
@@ -15,7 +16,7 @@ from .profile import component
 class JournalStore:
     """The progress checkpoint is the only root of the committed object chains."""
 
-    def __init__(self, scope, state):
+    def __init__(self, scope: Scope, state: Path) -> None:
         self.scope = scope
         self.state = state
         self.directory = state / "lineage-v1"
@@ -25,10 +26,11 @@ class JournalStore:
         factory = getattr(component(self.scope.provider), "EvidenceJournal", None)
         return factory(self.scope, self.read, self.write) if factory else None
 
-    def _path(self, key):
+    def _path(self, key: str, *, create: bool = False) -> Path:
         if not re.fullmatch("[0-9a-f]{64}", key):
             raise ValueError("invalid lineage key")
-        self.directory.mkdir(mode=0o700, exist_ok=True)
+        if create:
+            self.directory.mkdir(mode=0o700, exist_ok=True)
         info = self.directory.lstat()
         if (
             self.directory.is_symlink()
@@ -51,11 +53,12 @@ class JournalStore:
                 raise ValueError("unsafe lineage file")
         return path
 
-    def read(self, key):
-        return json.loads(self._path(key).read_bytes())
+    def read(self, key: str) -> dict[str, object]:
+        record: dict[str, object] = json.loads(self._path(key).read_bytes())
+        return record
 
-    def write(self, key, record):
-        path = self._path(key)
+    def write(self, key: str, record: dict[str, object]) -> None:
+        path = self._path(key, create=True)
         data = canonical(record).encode()
         if path.exists():
             if path.read_bytes() != data:

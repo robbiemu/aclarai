@@ -6,22 +6,25 @@ routes are independent.
 
 ## Estimate without API calls
 
-From the core checkout, on a machine with Python 3.11+, this prints a
-one-record synthetic example and needs no packages downloaded, service or key.
+With the client installed, print a one-record synthetic example with zero
+authorized spend. No server, key or profile is needed.
 
 ```sh
-sh components/preview.sh
+aclarai estimate --example
 ```
 
-The helper expects adjacent checkouts with their repository names. Set PYTHON to choose the interpreter. With two arguments the same helper accepts a reviewed local profile and an estimate plan.
+Contributors with the adjacent source checkouts can also run
+`sh components/preview.sh` from the core repository.
 
-For an authorized scope, use the isolated environment and profile described
-in README.md. Run the following from the core checkout. This reads only
-the configured Hindsight broker and initializes a local campaign identity.
+For an authorized scope, make a private copy of
+[the sample plan](https://github.com/robbiemu/aclarai/blob/v0.2.0/components/estimate.example.json).
+Set the eligibility tag and review the model and budget assumptions. Use the
+isolated environment and profile in the workspace guide. The next command reads
+only the configured Hindsight broker and initializes a local campaign identity.
 It cannot contact OpenAI. Never run it on an unapproved bank.
 
 ```sh
-"$LAB/env/bin/aclarai" --profile "$LAB/profile.json" estimate --plan components/estimate.example.json
+aclarai --profile "$PROFILE" estimate --plan "$PLAN"
 ```
 
 Choose an eligibility tag with the owner. The example selects synthetic

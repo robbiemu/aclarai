@@ -9,11 +9,13 @@ import os
 import re
 import sqlite3
 import time
+from pathlib import Path
+from typing import NotRequired, TypedDict, cast
 
 from aclarai_contracts import Evidence, Inventory, Ref, Scope, to_dict
 from aclarai_obsidian import canonical
 
-from .profile import component
+from .profile import Profile, component
 from .workflow import Held, fingerprint, revision, scan, token, work
 
 # Integer nanodollars per token. Reconfirm the chosen rates before any approval.
@@ -33,7 +35,35 @@ SAMPLE = {
 }
 
 
-def _policy(plan):
+class _Manifest(TypedDict):
+    scope: dict[str, object]
+    snapshot: str
+    policy: dict[str, object]
+    fields: list[str]
+    exclusions: dict[str, int]
+    model: str
+    eligible_calls: int
+    requests: list[str]
+    canary: list[str]
+    max_concurrency: int
+    max_throttle_retries: int
+    input_tokens_estimate: int
+    output_tokens_estimate: int
+    input_tokens_reserved: int
+    output_tokens_reserved: int
+    price_usd_per_million: dict[str, float]
+    estimated_usd_range: list[str]
+    ceiling_usd: str
+    authorized_usd: str
+    human_screening_required: bool
+    digest: NotRequired[str]
+    campaign: NotRequired[str]
+
+
+_Tasks = dict[str, tuple[str, tuple[Evidence, ...], str]]
+
+
+def _policy(plan) -> int:
     if set(plan) != set(SAMPLE) or plan["model"] != MODEL:
         raise Held("unrecognized model or policy")
     if not isinstance(plan["required_tag"], str) or not plan["required_tag"].strip():
@@ -48,15 +78,15 @@ def _policy(plan):
     return int(plan["ceiling_usd"].replace(".", "")) * 10_000_000
 
 
-def _keyed_prompt(records):
+def _keyed_prompt(records: tuple[Evidence, ...]) -> str | None:
     # Reuse the exact model prompt. Only the two screened strings and ordinal
     # positions enter the API request, never source references or editor data.
-    prompts = []
+    prompts: list[str] = []
 
     class Captured(Exception):
         pass
 
-    def capture(text):
+    def capture(text: str) -> None:
         prompts.append(text)
         raise Captured
 
@@ -70,22 +100,25 @@ def _keyed_prompt(records):
         )
     except ValueError:
         return None
+    return None
 
 
-def prepare(inv, plan):
+def prepare(inv: Inventory, plan) -> tuple[_Manifest, _Tasks]:
     limit = _policy(plan)
     if inv.scope.provider != "hindsight" or not inv.complete:
         raise Held("requires verified Hindsight evidence")
-    tasks = {}
-    excluded = {}
+    tasks: _Tasks = {}
+    excluded: dict[str, int] = {}
 
-    def exclude(reason):
+    def exclude(reason: str) -> None:
         excluded[reason] = excluded.get(reason, 0) + 1
 
     for name, records in work(inv):
         if not name.startswith("source/"):
             exclude("already derived or stock")
             continue
+        # work() yields Pages only under the page/ prefix.
+        records = cast(tuple[Evidence, ...], records)
         if not all(
             e.valid
             and e.kind == "fact"
@@ -110,10 +143,10 @@ def prepare(inv, plan):
     upper = sum(n + 1024 for n in sizes)
     count = len(sizes)
 
-    def usd(n):
+    def usd(n: int) -> str:
         return f"{n / 1e9:.9f}"
 
-    manifest = {
+    manifest: _Manifest = {
         "scope": to_dict(inv.scope),
         "snapshot": token(inv),
         "policy": plan,
@@ -142,12 +175,12 @@ def prepare(inv, plan):
     return manifest, tasks
 
 
-def estimate(profile, reader, plan):
+def estimate(profile: Profile, reader, plan: Path) -> _Manifest:
     manifest, _ = prepare(scan(reader, profile.scope), json.loads(plan.read_bytes()))
     return bind(profile, manifest, initialize=True)
 
 
-def bind(profile, manifest, *, initialize=False):
+def bind(profile: Profile, manifest: _Manifest, *, initialize=False) -> _Manifest:
     state = profile.state
     if initialize:
         state.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -186,7 +219,7 @@ def bind(profile, manifest, *, initialize=False):
         db.close()
 
 
-def _request(prompt, key_file):
+def _request(prompt: str, key_file: Path) -> tuple[int, object]:
     """Single attempt. No redirects, proxy environment, retries or tools."""
 
     info = key_file.lstat()
@@ -245,13 +278,16 @@ class Ledger:
         ):
             raise Held("campaign scope, rates or inputs changed")
 
-    def close(self):
+    def close(self) -> None:
         self.db.close()
 
-    def total(self):
-        return self.db.execute("SELECT COALESCE(SUM(charge),0) FROM jobs").fetchone()[0]
+    def total(self) -> int:
+        total: int = self.db.execute(
+            "SELECT COALESCE(SUM(charge),0) FROM jobs"
+        ).fetchone()[0]
+        return total
 
-    def reserve(self, job, prompt, now):
+    def reserve(self, job: str, prompt: str, now: float) -> tuple[str | None, float]:
         self.db.execute("BEGIN IMMEDIATE")
         try:
             row = self.db.execute(
@@ -280,7 +316,7 @@ class Ledger:
         finally:
             self.db.commit()
 
-    def invoke(self, job, prompt, send, stop, clock=time.time, sleep=time.sleep):
+    def invoke(self, job, prompt, send, stop, clock=time.time, sleep=time.sleep) -> str:
         while True:
             if stop.exists():
                 raise Held("stopped")
@@ -339,7 +375,7 @@ class Ledger:
                 ) from None
 
 
-def check_draft(result):
+def check_draft(result: str) -> None:
     """Hold vacuous drafts before the canary can unlock further dispatches.
 
     This conservative screen does not establish factual correctness. A person
@@ -359,7 +395,9 @@ def check_draft(result):
         )
 
 
-def run_approved(profile, reader, plan, approval, key_file, stage, *, transport=None):
+def run_approved(
+    profile, reader, plan, approval, key_file, stage, *, transport=None
+) -> dict[str, int]:
     """Explicit future canary or bulk. No publication or private-note input here."""
     manifest, tasks = prepare(scan(reader, profile.scope), plan)
     bind(profile, manifest)
@@ -394,7 +432,7 @@ def run_approved(profile, reader, plan, approval, key_file, stage, *, transport=
         ):
             raise Held("check completed canary first")
 
-        def dispatch(text):
+        def dispatch(text: str) -> tuple[int, object]:
             # Also revalidate after any delay, including explicit throttle retries.
             if (
                 token(scan(reader, profile.scope)) != manifest["snapshot"]
@@ -403,7 +441,8 @@ def run_approved(profile, reader, plan, approval, key_file, stage, *, transport=
                 raise Held("scope changed or campaign stopped")
             profile.external(key_file)
             if transport is not None:
-                return transport(text)
+                response: tuple[int, object] = transport(text)
+                return response
             return _request(text, key_file)
 
         for job in jobs:
@@ -435,11 +474,16 @@ def run_approved(profile, reader, plan, approval, key_file, stage, *, transport=
         ledger.close()
 
 
-if __name__ == "__main__":
+def example() -> _Manifest:
+    """A local illustration with no profile, credentials, database or API access."""
     scope = Scope("hindsight", "synthetic-preview", ("synthetic",))
     sample = Evidence(
         Ref(scope, "example", "one", "1"),
         "A display stayed green because silent sensors were missing from the count.",
         tags=scope.tags,
     )
-    print(json.dumps(prepare(Inventory(scope, (sample,)), SAMPLE)[0], indent=2))
+    return prepare(Inventory(scope, (sample,)), SAMPLE)[0]
+
+
+if __name__ == "__main__":
+    print(json.dumps(example(), indent=2))

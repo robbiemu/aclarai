@@ -40,34 +40,37 @@ def reconcile(profile, processed=1):
         return view, pages, result["superseded_for_review"]
 
 
+def cli(config, *args, code=0):
+    root = config.parent
+    proc = subprocess.run(
+        [sys.executable, "-I", "-B", "-m", "aclarai.cli", "--profile", config, *args],
+        env={"HOME": str(root), "TMPDIR": str(root), "PATH": os.defpath},
+        timeout=30,
+        capture_output=True,
+    )
+    if (root / "read").read_bytes() in proc.stdout + proc.stderr:
+        raise AssertionError("Exposed temporary credential")
+    assert proc.returncode == code and not proc.stderr, (args[0], proc.returncode)
+    return json.loads(proc.stdout)
+
+
 def confirm_occurrence(profile, head, old, same):
     # Only this fixture knows the exact input span and controls the append.
     # The ordinary provider has no such proof and must stop at a candidate.
-    config = profile.state.parent / "profile.json"
-    decision = subprocess.check_output(
-        [
-            sys.executable,
-            "-I",
-            "-B",
-            "-m",
-            "aclarai.cli",
-            "--profile",
-            str(config),
-            "relate",
-            DOC,
-            "--head",
-            head,
-            "--relation",
-            "same",
-            "--before",
-            old.ref.unit_id,
-            "--after",
-            same.ref.unit_id,
-            "--confirm-occurrence",
-        ],
-        timeout=30,
+    return cli(
+        profile.state.parent / "profile.json",
+        "relate",
+        DOC,
+        "--head",
+        head,
+        "--relation",
+        "same",
+        "--before",
+        old.ref.unit_id,
+        "--after",
+        same.ref.unit_id,
+        "--confirm-occurrence",
     )
-    return json.loads(decision)
 
 
 def verify_append(profile, previous, originals, old):
@@ -251,13 +254,21 @@ async def exercise(root, uri, listener):
         run_migrations=False,
     )
     app = create_app(engine, initialize_memory=False)
+    extension_queries = []
 
     @app.middleware("http")
     async def local_reads(request, call_next):
-        if (
-            request.method != "GET"
-            or not request.url.path.startswith(f"/v1/default/banks/{BANK}/memories/")
-            or request.headers.get("authorization") != "Bearer " + token
+        if request.headers.get("authorization") != "Bearer " + token:
+            return Response(status_code=403)
+        if request.method == "POST" and request.url.path == (
+            f"/ext/aclarai/v1/banks/{BANK}/query"
+        ):
+            # Let the stock server report the absent optional extension.
+            response = await call_next(request)
+            extension_queries.append(response.status_code)
+            return response
+        if request.method != "GET" or not request.url.path.startswith(
+            f"/v1/default/banks/{BANK}/memories/"
         ):
             return Response(status_code=403)
         return await call_next(request)
@@ -281,6 +292,21 @@ async def exercise(root, uri, listener):
                     await asyncio.sleep(0.02)
             assert server.started
             await retain(ONE, "replace")
+            stock = await asyncio.to_thread(cli, root / "profile.json", "doctor")
+            assert stock["ready"] and stock["capabilities"] == {"memories": "complete"}
+            assert not extension_queries
+            opt_in = root / "opt-in.json"
+            opt_in.write_text(
+                json.dumps(
+                    config | {"connection": config["connection"] | {"extension": True}}
+                )
+            )
+            diagnosis = await asyncio.to_thread(cli, opt_in, "doctor", code=2)
+            assert extension_queries == [404]
+            assert not diagnosis["ready"] and diagnosis["capabilities"] == {
+                "memories": "complete",
+                "relationships": "unsupported",
+            }
             source = await engine.get_document(DOC, BANK, request_context=ctx)
             assert source["original_text"] == ONE
             previous, originals, archives = await asyncio.to_thread(reconcile, profile)
@@ -304,7 +330,9 @@ async def exercise(root, uri, listener):
             result = await asyncio.to_thread(
                 verify_append, profile, previous, originals, old
             )
-            return dict(result, extraction_yields=yields)
+            return dict(
+                result, extraction_yields=yields, doctor=diagnosis["capabilities"]
+            )
         finally:
             server.should_exit = True
             await asyncio.wait_for(serving, timeout=30)

@@ -2,15 +2,25 @@
 
 import importlib
 import json
+import math
 import os
+import stat
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from types import ModuleType
+from urllib.parse import urlsplit
 
 from aclarai_contracts import API_VERSION, Scope, from_dict
 
 
-def component(name, *required):
+def in_vault(path: Path) -> bool:
+    return ".obsidian" in path.parts or any(
+        os.path.lexists(p / ".obsidian") for p in (path, *path.parents)
+    )
+
+
+def component(name: str, *required: str) -> ModuleType:
     module = importlib.import_module("aclarai_" + name)
     if getattr(module, "API_VERSION", None) != API_VERSION or any(
         not callable(getattr(module, k, None)) for k in required
@@ -28,7 +38,7 @@ class Profile:
     incorporation: bool = True
 
     @classmethod
-    def load(cls, filename):
+    def load(cls, filename: str | Path) -> "Profile":
         obj = json.loads(Path(filename).read_bytes())
         if set(obj) - {"scope", "vault", "state", "connection", "incorporation"}:
             raise ValueError("unknown profile setting")
@@ -39,7 +49,10 @@ class Profile:
         if (
             not all(p.is_absolute() and p.resolve() == p for p in (state, vault))
             or not (vault / ".aclarai-scratch").is_file()
-            or (vault / ".obsidian").exists()
+            or (vault / ".aclarai-scratch").is_symlink()
+            or in_vault(vault)
+            or in_vault(state)
+            or (state.exists() and not state.is_dir())
             or state.is_relative_to(vault)
             or vault.is_relative_to(state)
         ):
@@ -50,39 +63,93 @@ class Profile:
             scope, vault, state, obj["connection"], obj.get("incorporation", True)
         )
 
-    def external(self, path):
+    def external(self, path: str | Path) -> Path:
         ref = Path(path)
         if (
             not ref.is_absolute()
             or ref.resolve() != ref
             or ref.is_relative_to(self.vault)
             or ref.is_relative_to(self.state)
+            or in_vault(ref.parent)
             or (ref.exists() and ref.stat().st_nlink != 1)
         ):
             raise ValueError("unsafe local reference")
         return ref
 
+    def validate_connection(self) -> Path:
+        """Validate references and options without opening credentials or a socket."""
+        options = self.connection
+        if not isinstance(options, dict):
+            raise ValueError("invalid connection")
+        if self.scope.provider == "hindsight":
+            if (
+                type(options.get("batch_size", 100)) is not int
+                or type(options.get("timeout", 10)) not in (float, int)
+                or not math.isfinite(options.get("timeout", 10))
+            ):
+                raise ValueError("invalid limits")
+            component("hindsight", "HindsightProvider").HindsightProvider(
+                self.scope, **options
+            )
+            url = urlsplit(options["base_url"])
+            if url.scheme == "unix":
+                self.external(url.path)
+            return self.external(options["token_file"])
+        if set(options) - {"password_file", "uri", "database", "user"}:
+            raise ValueError("unknown graph setting")
+        uri = urlsplit(options["uri"])
+        if (
+            uri.scheme
+            not in {"bolt", "neo4j", "bolt+s", "neo4j+s", "bolt+ssc", "neo4j+ssc"}
+            or not uri.hostname
+            or uri.username is not None
+            or uri.password is not None
+            or uri.port == 0
+            or uri.query
+            or (
+                uri.hostname not in {"127.0.0.1", "::1", "localhost"}
+                and uri.scheme not in {"bolt+s", "neo4j+s"}
+            )
+            or uri.fragment
+            or uri.path not in ("", "/")
+            or not all(
+                isinstance(s, str) and s.strip()
+                for s in (options["user"], options.get("database", "neo4j"))
+            )
+        ):
+            raise ValueError("invalid graph connection")
+        return self.external(options["password_file"])
+
     @contextmanager
-    def connect(self):
+    def connect(self, *, diagnostic=False):
+        token = self.validate_connection()
         options = self.connection.copy()
-        for key in ("token_file", "password_file"):
-            if key in options:
-                self.external(options[key])
         if self.scope.provider == "hindsight":
             module = component("hindsight", "HindsightProvider", "EvidenceJournal")
+            if diagnostic:
+                options["timeout"] = min(options.get("timeout", 10), 5)
             provider = module.HindsightProvider(self.scope, **options)
         else:
             module = component("neo4j", "Provider")
-            token = Path(options.pop("password_file"))
-            if (
-                token.is_symlink()
-                or not token.is_file()
-                or token.stat().st_mode & 0o077
-                or token.stat().st_uid != os.getuid()
-            ):
-                raise ValueError("invalid password reference")
-            auth = (options.pop("user"), token.read_text().strip())
-            provider = module.Provider(self.scope, auth=auth, **options)
+            options.pop("password_file")
+            flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+            with os.fdopen(os.open(token, flags), "rb") as stream:
+                info = os.fstat(stream.fileno())
+                if (
+                    not stat.S_ISREG(info.st_mode)
+                    or info.st_mode & 0o077
+                    or info.st_nlink != 1
+                    or info.st_uid != os.getuid()
+                    or not 0 < info.st_size <= 8192
+                ):
+                    raise ValueError("invalid password reference")
+                password = stream.read(8193).strip()
+            if not password or len(password) > 8192:
+                raise ValueError("invalid password")
+            auth = (options.pop("user"), password.decode())
+            provider = module.Provider(
+                self.scope, auth=auth, diagnostic=diagnostic, **options
+            )
         try:
             if not all(
                 callable(getattr(provider, k, None))
