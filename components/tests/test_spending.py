@@ -147,7 +147,7 @@ def test_wire_body_uses_only_vetted_fields(tmp_path, monkeypatch):
 
         status = 200
 
-        def read(self, n):
+        def read(self, _n):
             return json.dumps(response()[1]).encode()
 
         def close(self):

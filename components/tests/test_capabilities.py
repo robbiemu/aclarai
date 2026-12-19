@@ -5,7 +5,7 @@ from aclarai_contracts import Scope
 
 
 def test_laziness(monkeypatch):
-    def fail(*args):
+    def fail(*_args):
         pytest.fail("attempted raw plugin import")
 
     monkeypatch.setattr("aclarai.raw.component", fail)

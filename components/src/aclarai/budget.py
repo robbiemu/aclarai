@@ -39,7 +39,7 @@ def _policy(plan):
     if not isinstance(plan["required_tag"], str) or not plan["required_tag"].strip():
         raise Held("select one explicit egress eligibility tag")
     if (
-        type(plan["max_requests_per_minute"]) != int
+        type(plan["max_requests_per_minute"]) is not int
         or not 1 <= plan["max_requests_per_minute"] <= 60
     ):
         raise Held("invalid rate")
@@ -310,8 +310,8 @@ class Ledger:
                 usage = body["usage"]
                 src, out = usage["input_tokens"], usage["output_tokens"]
                 if (
-                    type(src) != int
-                    or type(out) != int
+                    type(src) is not int
+                    or type(out) is not int
                     or not 0 < src <= len(prompt.encode()) + 1024
                     or not 0 < out <= MAX_OUTPUT
                     or usage.get("total_tokens", src + out) != src + out
@@ -417,7 +417,7 @@ def run_approved(profile, reader, plan, approval, key_file, stage, *, transport=
                 state / "STOP",
             )
             drafts = component("reasoning", "synthesize").synthesize(
-                records, group_id=name, model=lambda _: result
+                records, group_id=name, model=lambda _, reading=result: reading
             )
             check_draft(result)
             # Local candidates only. The reviewed workflow must confirm currentness before use.

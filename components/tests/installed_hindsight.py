@@ -29,7 +29,11 @@ def exercise(server, client):
         "connection": server.config,
     }
     config.write_text(json.dumps(cfg))
-    options = dict(cwd=root, env={"HOME": str(root), "PATH": os.defpath}, text=True)
+    options = {
+        "cwd": root,
+        "env": {"HOME": str(root), "PATH": os.defpath},
+        "text": True,
+    }
     args = [str(client), "--profile", str(config)]
 
     def run(*cmd):

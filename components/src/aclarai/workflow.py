@@ -22,7 +22,7 @@ from aclarai_obsidian import (
 
 from .profile import component
 
-PROCESSING = "v1.0.0"
+PROCESSING = "v1.0.1"
 KINDS = {"synthesis", "concept", "topic", "subject"}
 
 
@@ -293,7 +293,7 @@ class Workspace:
             raise Held("insufficient grounded material")
         names = {p.id: basename(self.p.scope, p) for p in pages}
         refs = (
-            {r for r in payload.citations}
+            set(payload.citations)
             if isinstance(payload, Page)
             else {e.ref for e in payload}
         )
