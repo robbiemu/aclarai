@@ -14,11 +14,11 @@
     "wheel_sha256": "642baa3e34161eb7dbf45bbc0c2276489a9caf3c91dcc3f348a283662d941468"
   },
   "aclarai-editor": {
-    "commit": "74f47c59cb8ffe3c8d81905775ae11295502a650",
+    "commit": "caef55845cfac5a813a2810aef3ed67fb2a9912a",
     "repo": "aclarai-editor",
-    "sdist_sha256": "502fac9fa79ae0072a0073114beb82f586827fe318d4d3907cf6e346961239f4",
-    "version": "0.2.0",
-    "wheel_sha256": "f12fdf1cff86b630d7ba4b509dd5fc88659642fbd35c4cc330e5f574983b4acb"
+    "sdist_sha256": "d7050f31967a1d1b4e40fce53f80e15bce94ba05a267eb228963374123610dba",
+    "version": "0.2.1",
+    "wheel_sha256": "1356849fc7931fae7c34186947b2852ba198832800e22532a1550fdce081e99b"
   },
   "aclarai-hindsight": {
     "commit": "ac2294baa182e19ca25dccf8a445858c63e60b5e",
@@ -49,17 +49,17 @@
     "wheel_sha256": "370f0c568ddc201338d856873e2028c69a2f3fbd5a0a8231df2914821e0f0698"
   },
   "aclarai-obsidian": {
-    "commit": "1c5bc009afc039d4c5d8099c0eaa589f30a785e3",
+    "commit": "180f1b1ab51609aa8c6b2161539da03950da5ba8",
     "repo": "aclarai-obsidian",
-    "sdist_sha256": "8406e16649458cffb1138d2415ca31a2a2e338ee11dc9545db6298033c885327",
-    "version": "0.2.0",
-    "wheel_sha256": "95aafd6b6c3135d80181398d782ca4bca855378b58a7717f445067f1f4480840"
+    "sdist_sha256": "6f6239afc67c73bdea65bf1ad7e85afc3042e2cabd8b0143d9b90ff4ad4072fe",
+    "version": "0.3.0",
+    "wheel_sha256": "8ef3aed1eee71a574ca0125e20ae00d4118327ffd1795a1c1d8c1057aaf2215e"
   },
   "aclarai-reasoning": {
-    "commit": "fa53a005e14ef95232685e863d65bacedb5c9e55",
+    "commit": "b1c54505058a5ffb93a724839bfd0541a6f6ad3f",
     "repo": "aclarai-reasoning",
-    "sdist_sha256": "b389254006eda13344d46fca293d3fd29cfff9818a2721bf1d0efe9275971f6f",
-    "version": "0.2.0",
-    "wheel_sha256": "b9986ebd5daca7f0f1fe5fb1819bd7cb8c8b3f66dabdd5595154a7143f413fa8"
+    "sdist_sha256": "7f64d0ace4527847ee61c2e3ed6a1553daf98cb881d50892290efde9b5546a06",
+    "version": "0.2.1",
+    "wheel_sha256": "164df2d7fda540a8c2ad8ec92520a1290dd9efec5b197cb247e13e538787b445"
   }
 }

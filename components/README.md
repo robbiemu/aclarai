@@ -1,10 +1,10 @@
-# aclarai 0.2.0
+# aclarai 0.3.0
 
 Turn a scoped knowledge inventory into linked Markdown and proposals for human review. Use one Hindsight bank or one Neo4j partition per workspace. Local backfill and foreground updates share the same evidence checks, recovery and publication process.
 
 ## Start a workspace
 
-Use an empty directory outside any vault and a fresh virtual environment with standard CPython 3.11–3.14 on macOS or Linux. Use these PyPI commands once the coordinated release is published. The [GitHub Release](https://github.com/robbiemu/aclarai/releases) also provides a hash-checked [offline kit](https://github.com/robbiemu/aclarai/blob/v0.2.0/release/OFFLINE.md). No repository checkout is required.
+Use an empty directory outside any vault and a fresh virtual environment with standard CPython 3.11–3.14 on macOS or Linux. Use these PyPI commands once the coordinated release is published. The [GitHub Release](https://github.com/robbiemu/aclarai/releases) also provides a hash-checked [offline kit](https://github.com/robbiemu/aclarai/blob/v0.3.0/release/OFFLINE.md). No repository checkout is required.
 
 ```sh
 python3 -m venv .venv
@@ -126,6 +126,53 @@ unchanged annotated spans. Restore a renamed target at its original path before
 rollback, or reconcile it manually from the private journal. Deletion is always
 a separate human decision. The host leaves last-good files in place.
 
+## Delivery to an existing vault
+
+The profile's `vault` stays a disposable scratch directory. For the first
+delivery to an existing Obsidian vault, initialize a separate private
+Hindsight workspace with `--no-incorporation`. Choose the approved bank,
+tags and restricted reader at initialization. Run the local backfill to
+settlement with no holds or pending identity decisions. Keep editors, other
+writers and sync paused during delivery and verification. The destination
+and private state must share a filesystem supporting exclusive directory
+renames. Use a physical absolute vault path and a new folder.
+
+```sh
+aclarai --profile "$PROFILE" delivery-plan --vault "$VAULT"
+```
+
+The default target is `aclarai/Generated`. Use `--folder` consistently to
+select a different new subdirectory. The plan inspects directory metadata,
+rechecks the current citations and writes the exact proposed pages under
+`state/previews/APPROVAL/` outside the vault. It reports a digest, counts
+by purpose and the number of local and API-assisted groups. Inspect the
+preview, including source tags, citation identifiers and quoted excerpts.
+These are sensitive. Confirm that the destination may hold all this material.
+No existing Markdown is used as evidence for this operation.
+
+To use completed, individually checked readings from the optional
+[API campaign](https://github.com/robbiemu/aclarai/blob/v0.3.0/components/SPENDING.md),
+also pass `--api-plan "$PLAN"` to both planning and delivery. It revalidates
+the paid ledger and the exact stored drafts. Simulated and incomplete
+campaigns are ineligible. Groups excluded from the API remain local. A
+changed plan, page, scratch file or citation requires renewed review. None
+of these commands performs inference at an external service.
+
+```sh
+aclarai --profile "$PROFILE" deliver --vault "$VAULT" --approve "$APPROVAL"
+aclarai --profile "$PROFILE" withdraw --vault "$VAULT" --approve "$APPROVAL"
+```
+
+Run the second command only to undo. The initial installation makes a
+private backup and moves the missing directory tree into place without
+replacing an existing folder. It never updates that directory in place.
+Repeating the same interrupted command reconciles its state. Withdrawal
+needs the original receipt in `state/delivery/` and no provider connection.
+It checks the complete tree and returns it to private storage. An edit or
+an extra file, including a sync artifact, blocks withdrawal. Preserve all
+copies and reconcile manually if anything differs. This is a one-time
+publication. Follow mode continues to write only to scratch.
+
 ## Recovery and verification
 
 After restoring a stopped workspace, run `aclarai status --verify-history` to validate each recorded evidence chain. This local check reads past revisions. It does not establish current source validity or verify every backup file.
@@ -214,4 +261,4 @@ directory separately after review. Never point an old workspace at a populated
 new backend without a verified migration. The optional server extension has its
 own owner-controlled backup and restore process.
 
-See the [migration guide](https://github.com/robbiemu/aclarai/blob/v0.2.0/docs/migration.md) before changing versions. The [release guide](https://github.com/robbiemu/aclarai/blob/v0.2.0/release/README.md) covers isolated tests. Both provider suites use the same competing-explanations fixture. The local parser has bounded English coverage. It can abstain or miss paraphrases. See [spending controls](https://github.com/robbiemu/aclarai/blob/v0.2.0/components/SPENDING.md) for optional API work.
+See the [migration guide](https://github.com/robbiemu/aclarai/blob/v0.3.0/docs/migration.md) before changing versions. The [release guide](https://github.com/robbiemu/aclarai/blob/v0.3.0/release/README.md) covers isolated tests. Both provider suites use the same competing-explanations fixture. The local parser has bounded English coverage. It can abstain or miss paraphrases. See [spending controls](https://github.com/robbiemu/aclarai/blob/v0.3.0/components/SPENDING.md) for optional API work.

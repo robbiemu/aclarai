@@ -26,6 +26,8 @@ def run(args) -> object:
     if args.command == "init":
         return initialize(args)
     if args.command == "estimate" and args.example:
+        if args.summary:
+            raise SetupError("summary_requires_a_plan")
         from .budget import example
 
         return example()
@@ -41,10 +43,28 @@ def run(args) -> object:
         with p.connect() as reader:
             return preview(reader, p.scope)
     if cmd == "estimate":
-        from .budget import estimate
+        from .budget import estimate, summary
 
         with p.connect() as reader:
+            if args.summary:
+                return summary(p, reader, p.external(Path(args.plan).absolute()))
             return estimate(p, reader, Path(args.plan))
+    if cmd in {"delivery-plan", "deliver", "withdraw"}:
+        from .publication import locked, publish, withdraw
+
+        vault = Path(args.vault)
+        with locked(p, vault, undo=cmd == "withdraw") as space:
+            if cmd == "withdraw":
+                return withdraw(space, vault, args.folder, args.approve)
+            with p.connect() as reader:
+                return publish(
+                    space,
+                    reader,
+                    vault,
+                    args.folder,
+                    policy=Path(args.api_plan).absolute() if args.api_plan else None,
+                    approve=args.approve if cmd == "deliver" else None,
+                )
     space = Workspace(p)
     if cmd == "status":
         return space.status(verify_history=args.verify_history)
@@ -168,6 +188,34 @@ def main() -> int:
         action="store_true",
         help="one synthetic item, no connection or profile",
     )
+    estimate.add_argument(
+        "--summary",
+        action="store_true",
+        help="only aggregates from two matching reads, no campaign or ledger creation",
+    )
+    for name, help_text in (
+        (
+            "delivery-plan",
+            "preview a new generated folder from a settled scratch workspace",
+        ),
+        ("deliver", "install the exact reviewed folder without replacing anything"),
+        ("withdraw", "return an unchanged delivered folder to private storage"),
+    ):
+        destination = commands.add_parser(name, help=help_text)
+        destination.add_argument(
+            "--vault", required=True, help="absolute destination vault path"
+        )
+        destination.add_argument(
+            "--folder", default="aclarai/Generated", help="new relative folder"
+        )
+        if name != "delivery-plan":
+            destination.add_argument(
+                "--approve", required=True, help="exact delivery-plan digest"
+            )
+        if name != "withdraw":
+            destination.add_argument(
+                "--api-plan", help="include all validated readings from this policy"
+            )
     history = commands.add_parser("lineage", help="inspect local evidence history")
     history.add_argument("source")
     history.add_argument(

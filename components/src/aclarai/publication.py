@@ -1,0 +1,229 @@
+"""Review and install a complete set of generated references in a new folder."""
+
+from __future__ import annotations
+
+import fcntl
+import os
+import re
+import stat
+from collections import Counter
+from contextlib import contextmanager
+from pathlib import Path
+
+from aclarai_contracts import Page
+from aclarai_obsidian import GENERATED, atomic_file, delivery, digest, render
+
+from .profile import Profile, intact, private_directory, within
+from .workflow import Held, Workspace, check_scratch, revision, scan, token, work
+
+# Only links emitted by the resolver within this set may survive.
+_LINK = re.compile(r"(?<!!)\[\[(ref-[a-f0-9]{32})\|([^\[\]<>\x00-\x1f|\x60]+)\]\]")
+_ACTIVE = re.compile(
+    r"[\[\]<>\x00\x60]|\{\{|\}\}|\b(?:javascript|data|obsidian|file|vbscript|https?|ftp|mailto):(?=\S)"
+    r"|(?:^|\s)!(?:\[|https?://)|(?m:^\s*(?:~~~|%%|---)\s*$)",
+    re.IGNORECASE,
+)
+
+
+def _links(page: Page, references: set[str]) -> None:
+    def check(match: re.Match[str]) -> str:
+        if match[1] + ".md" not in references:
+            raise Held("missing generated link")
+        return match[2]
+
+    if (
+        _ACTIVE.search(_LINK.sub(check, page.body))
+        or _ACTIVE.search(page.title)
+        or any(_ACTIVE.search(tag) for tag in page.tags)
+        or any(
+            _ACTIVE.search(label)
+            for ref in page.citations
+            for label in (
+                ref.scope.workspace,
+                *ref.scope.tags,
+                ref.source_id,
+                ref.unit_id,
+                ref.revision,
+            )
+        )
+        or any("\n" in s or "\r" in s for s in (page.title, *page.tags))
+    ):
+        raise Held("review active markup before delivery")
+
+
+def _workspace(profile: Profile) -> None:
+    if profile.scope.provider != "hindsight" or profile.incorporation is not False:
+        raise Held("use a separate Hindsight workspace with incorporation disabled")
+
+
+@contextmanager
+def locked(profile: Profile, vault: Path, *, undo: bool):
+    """Serialize with local writers without recovering an unrelated scratch edit."""
+    _workspace(profile)
+    if (
+        not vault.is_absolute()
+        or vault.resolve() != vault
+        or not private_directory(profile.state)
+        or any(
+            within(vault, root) or within(root, vault)
+            for root in (profile.state, profile.vault)
+        )
+    ):
+        raise Held("use a separate physical destination and existing private state")
+    space = Workspace(profile)
+    # Only a previously settled workspace can have a delivery to review.
+    flags = os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK
+    with os.fdopen(os.open(space.state / "lock", flags), "r+b") as handle:
+        info = os.fstat(handle.fileno())
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or info.st_nlink != 1
+            or info.st_uid != os.getuid()
+        ):
+            raise Held("unsafe workspace lock")
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        if not undo:
+            check_scratch(profile)
+            if any(space.state.glob("edit-*.json")):
+                raise Held("use a generated-only workspace without editorial journals")
+            space.data = space.read()
+        yield space
+
+
+def _settled(space: Workspace) -> None:
+    data = space.data
+    if (
+        data["phase"] != "settled"
+        or data["remaining"]
+        or data["holds"]
+        or data["applied"]
+        or data["pending"]
+        or data.get("intents")
+        or data.get("retired")
+        or data.get("superseded")
+        or any(row["pending"] for row in data.get("lineage", {}).values())
+        or os.path.lexists(space.stop)
+    ):
+        raise Held("settle the isolated workspace and resolve holds first")
+
+
+def _pages(space: Workspace, inventory, readings: dict[str, str]):
+    source = space.p.vault / GENERATED
+    if (
+        source.resolve() != source
+        or not source.is_dir()
+        or not source.is_relative_to(space.p.vault)
+    ):
+        raise Held("unsafe generated directory")
+    tasks = dict(work(inventory))
+    completed = space.data["completed"]
+    if (
+        not tasks
+        or tasks.keys() != completed.keys()
+        or not readings.keys() <= tasks.keys()
+    ):
+        raise Held("incomplete or obsolete output set")
+    counts: Counter[str] = Counter()
+    result: dict[str, bytes] = {}
+    for key, payload in tasks.items():
+        entry = completed[key]
+        if entry["revision"] != revision(payload):
+            raise Held("stale output revision")
+        local = space.references(key, payload)
+        hashes = {}
+        for page in local:
+            name, data = render(space.p.scope, page)
+            hashes[name[:-3]] = digest(data.decode())
+            if not intact(source / name, data):
+                raise Held("local generated page changed")
+        if hashes != entry["files"] or len(hashes) != len(local):
+            raise Held("changed checkpoint or duplicate page")
+        selected = local
+        if key in readings:
+            selected = space.references(
+                key, payload, model=lambda _, value=readings[key]: value
+            )
+            if [(p.id, p.kind, p.citations, p.tags) for p in selected] != [
+                (p.id, p.kind, p.citations, p.tags) for p in local
+            ]:
+                raise Held("reading changed page provenance")
+        references = {stem + ".md" for stem in hashes}
+        for page in selected:
+            name, data = render(space.p.scope, page)
+            _links(page, references)
+            if name in result:
+                raise Held("colliding generated pages")
+            result[name] = data
+            counts[page.kind] += 1
+    if {item.name for item in source.iterdir()} != result.keys():
+        raise Held("unexpected file in generated directory")
+    return result, dict(counts)
+
+
+def _private(path: Path, *, create: bool) -> None:
+    if create:
+        path.mkdir(mode=0o700, exist_ok=True)
+    if not private_directory(path):
+        raise Held("missing or unsafe private delivery directory")
+
+
+def _review_copy(state: Path, approval: str, pages: dict[str, bytes], *, create: bool):
+    """Keep inspectable, exact bytes outside the vault. Never repair edited copies."""
+    root = state / "previews"
+    _private(root, create=create)
+    review = root / approval
+    _private(review, create=create)
+    for name, content in pages.items():
+        target = review / name
+        if create and not os.path.lexists(target):
+            atomic_file(state, target, content.decode(), None)
+        if not intact(target, content):
+            raise Held("preview absent or edited, review again")
+    if {item.name for item in review.iterdir()} != pages.keys():
+        raise Held("unexpected preview content")
+
+
+def publish(
+    space: Workspace,
+    reader,
+    vault: Path,
+    relative: str,
+    *,
+    policy: Path | None = None,
+    approve: str | None = None,
+) -> dict:
+    """Run under the workspace lock. Never modify an existing destination."""
+    _workspace(space.p)
+    _settled(space)
+    space.status(verify_history=True)
+    inventory = space._live_inventory(reader)
+    readings = {}
+    if policy is not None:
+        from .budget import validated_readings
+
+        readings = validated_readings(space.p, inventory, space.p.external(policy))
+    pages, kinds = _pages(space, inventory, readings)
+    receipt = space.state / "delivery"
+    _private(receipt, create=approve is None)
+    result = delivery.plan(vault, relative, pages, receipt)
+    if approve is not None and approve != result["approval"]:
+        raise Held("delivery approval no longer matches")
+    _review_copy(space.state, result["approval"], pages, create=approve is None)
+    if token(scan(reader, space.p.scope)) != space.data[
+        "checkpoint"
+    ] or os.path.lexists(space.stop):
+        raise Held("inventory changed or delivery stopped")
+    if approve is not None:
+        result = delivery.apply(vault, relative, pages, receipt, approve)
+    return {
+        **result,
+        "kinds": kinds,
+        "assisted_groups": len(readings),
+        "local_groups": len(space.data["completed"]) - len(readings),
+    }
+
+
+def withdraw(space: Workspace, vault: Path, relative: str, approve: str) -> dict:
+    """No provider or model access. Use only the exact original delivery receipt."""
+    _workspace(space.p)
+    return delivery.rollback(vault, relative, space.state / "delivery", approve)

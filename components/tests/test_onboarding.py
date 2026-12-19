@@ -39,12 +39,20 @@ def lab(monkeypatch, tmp_path, capsys):
     return invoke
 
 
+def _expected_version(name):
+    if name in {"aclarai", "aclarai-obsidian"}:
+        return "0.3.0"
+    if name in {"aclarai-reasoning", "aclarai-editor"}:
+        return "0.2.1"
+    return "0.2.0"
+
+
 @pytest.fixture
 def _installed(monkeypatch):
     def version(name):
         if name in {"aclarai-neo4j", "aclarai-claimify", "aclarai-import"}:
             raise metadata.PackageNotFoundError(name)
-        return "0.2.0"
+        return _expected_version(name)
 
     monkeypatch.setattr(metadata, "version", version)
 
@@ -79,7 +87,7 @@ def test_mixed_installed_versions_cannot_start_work(lab, monkeypatch, tmp_path):
     monkeypatch.setattr(
         metadata,
         "version",
-        lambda name: "1.1.0" if name == "aclarai-editor" else "0.2.0",
+        lambda name: "1.1.0" if name == "aclarai-editor" else _expected_version(name),
     )
     assert lab("backfill", code=2)["held"] == "incompatible_component_run_doctor"
     assert not (tmp_path / ".aclarai").exists()

@@ -39,7 +39,7 @@ from aclarai_obsidian import (
 from .lineage import JournalStore
 from .profile import Profile, component, private_directory
 
-PROCESSING = "v1.0.1"
+PROCESSING = "v1.0.2"
 KINDS = {"synthesis", "concept", "topic", "subject"}
 _Payload: TypeAlias = Page | tuple[Evidence, ...]
 
@@ -409,12 +409,19 @@ class Workspace:
                 return False
         return True
 
-    def _emit(self, key: str, payload: _Payload) -> _Publication:
+    def references(
+        self, key: str, payload: _Payload, *, model=None
+    ) -> tuple[Page, ...]:
+        """Rebuild a complete group from cited evidence, without reading any notes."""
         pages: tuple[Page, ...]
         if isinstance(payload, Page):
+            if model is not None:
+                raise Held("cannot replace a stock Page")
             pages = (payload,)
-        else:
+        elif model is None:
             pages = self.reason.synthesize(payload, group_id=key)
+        else:
+            pages = self.reason.synthesize(payload, group_id=key, model=model)
         if not pages:
             raise Held("insufficient grounded material")
         names: dict[str, str] = {p.id: basename(self.p.scope, p) for p in pages}
@@ -431,16 +438,21 @@ class Workspace:
                 raise Held("missing generated link")
             return "[[" + names[m[1]]
 
-        outputs: dict[str, str] = {}
-        links: dict[str, str] = {}
         prepared = []
         for page in pages:
             if page.origin == "derived":
                 page = replace(
                     page, body=re.sub(r"\[\[generated:([^|\]]+)", resolve, page.body)
                 )
-            self.pub.publish(page, preflight=True)
             prepared.append(page)
+        return tuple(prepared)
+
+    def _emit(self, key: str, payload: _Payload) -> _Publication:
+        prepared = self.references(key, payload)
+        outputs: dict[str, str] = {}
+        links: dict[str, str] = {}
+        for page in prepared:
+            self.pub.publish(page, preflight=True)
         for page in prepared:
             stem, changed, sha = self.pub.publish(page)
             outputs[stem] = sha

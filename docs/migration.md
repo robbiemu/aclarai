@@ -2,9 +2,21 @@
 
 Use a fresh virtual environment for each release and a separate environment for each legacy service deployment. Keep the original environment and its verified wheels until rollback is no longer required.
 
+## From the 0.2.0 coordinated set
+
+Use a new environment and the complete 0.3.0 compatibility manifest. The
+host and Obsidian publisher change together. Reasoning and editor move to 0.2.1. Other components retain their
+0.2.0 pins. Generated excerpts are recomputed on the first reconciliation.
+Inspect changed pages before approving any delivery. Keep the prior environment for local rollback. An earlier
+spending database must be reconciled against independent provider records.
+Its old schema and approvals cannot authorize new requests. Preserve those
+records and start any newly approved campaign in fresh private state.
+Use a separate generated-only scratch workspace for delivery. Do not move
+your existing scratch directory or its journals into an Obsidian vault.
+
 ## Before switching
 
-1. Identify the workspace and authorized source. The earlier private command package was `aclarai-workspace` 1.x. The public host is `aclarai` 0.2.0. Both own the same Python module and command. An in-place pip operation can leave both installed or an old executable first on PATH. A newer package version number in a private environment does not indicate public compatibility.
+1. Identify the workspace and authorized source. The earlier private command package was `aclarai-workspace` 1.x. The public host is `aclarai` 0.3.0. Both own the same Python module and command. An in-place pip operation can leave both installed or an old executable first on PATH. A newer package version number in a private environment does not indicate public compatibility.
 2. Set `OLD` and `NEW` to absolute environment directories and `PROFILE` to the existing physical profile path. Stop the follower with `"$OLD/bin/aclarai" --profile "$PROFILE" stop`. Confirm paused status and wait for every writer, approved edit and external request to settle. Preserve outstanding API reservations even if the outcome is unknown.
 3. Take a cold backup of the profile, the complete scratch directory including hidden markers, all generated and human files, the entire private state directory including progress, stop file, evidence chains, archives, receipts, journals and edit backups. Keep private reader references out of shared artifacts. Record relative paths, file types, permissions and SHA-256 values. Verify the copy. Record any spending ledger and provider accounting independently. Never restore a stale ledger over a more recent dispatch.
 4. Save the versioned release manifest, hashes, old runtime and old wheels. For a server migration, the service owner must separately back up and test restoration of its database and grants. Client installation needs no database migration.
@@ -15,7 +27,7 @@ Start in a private directory outside any vault. Use the same backend and physica
 
 ```sh
 python3.12 -m venv "$NEW"
-"$NEW/bin/python" -m pip install 'aclarai==0.2.0'
+"$NEW/bin/python" -m pip install 'aclarai==0.3.0'
 "$NEW/bin/python" -m pip check
 "$NEW/bin/aclarai" --version
 "$NEW/bin/aclarai" --profile "$PROFILE" doctor --offline
@@ -23,7 +35,7 @@ python3.12 -m venv "$NEW"
 "$NEW/bin/aclarai" --profile "$PROFILE" review
 ```
 
-For graph access install `aclarai[neo4j]==0.2.0`. For the disconnected path, substitute the appropriate [offline install](../release/OFFLINE.md) in the new environment. A successful offline check leaves the connection untested. Ordinary status reads the checkpoint. The optional history check traverses the linked evidence revisions without a provider call. A missing history object must be restored from the verified backup. Check the number of verified sources against the original workspace. A zero count can also mean a new workspace or no history capability.
+For graph access install `aclarai[neo4j]==0.3.0`. For the disconnected path, substitute the appropriate [offline install](../release/OFFLINE.md) in the new environment. A successful offline check leaves the connection untested. Ordinary status reads the checkpoint. The optional history check traverses the linked evidence revisions without a provider call. A missing history object must be restored from the verified backup. Check the number of verified sources against the original workspace. A zero count can also mean a new workspace or no history capability.
 
 With permission to read the same source, run `doctor` and `preview` using the same absolute launcher and profile. Compare scope, holds, pending decisions, sample histories and generated files. For a bounded restart use `resume --batch 1 --cycles 1`. Inspect the result and continue with `resume` only when it is correct. Repeating a settled inventory should process zero units.
 

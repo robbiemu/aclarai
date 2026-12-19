@@ -1,5 +1,12 @@
 # aclarai changelog
 
+## 0.3.0 · Reviewed delivery and metered synthesis
+
+- Preview, deliver and withdraw a single generated folder without editing existing notes. A fresh Hindsight inventory, intact local pages and exact approval are required.
+- Add a counts-only estimate and project key references. Bind approved prompts, reasoning settings, usage, provider receipts and validated drafts to a private campaign. Unknown attempts retain the full reservation.
+- Use the updated model and pricing in [the spending guide](https://github.com/robbiemu/aclarai/blob/v0.3.0/components/SPENDING.md). Reconcile older ledgers before starting fresh. Prior approval digests cannot be reused.
+- Pin aclarai-obsidian 0.3.0, reasoning and editor 0.2.1. Keep the other packages on 0.2.0 and contracts API 1. Recompute excerpts using the new processing revision on the next authorized reconciliation.
+
 ## 0.2.0 · Coordinated beta
 
 - One client command installs the Hindsight reader, reasoning, editor and reviewed scratch publisher. Choose the Neo4j, extraction or full client extras as needed.

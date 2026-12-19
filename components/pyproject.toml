@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "aclarai"
-version = "0.2.0"
+version = "0.3.0"
 description = "Local Hindsight and Neo4j evidence workspaces with reviewed Markdown edits."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -19,7 +19,7 @@ classifiers = [
     "Operating System :: MacOS",
     "Topic :: Text Processing",
 ]
-dependencies = ["aclarai-contracts==0.2.0", "aclarai-reasoning==0.2.0", "aclarai-editor==0.2.0", "aclarai-obsidian==0.2.0", "aclarai-hindsight==0.2.0"]
+dependencies = ["aclarai-contracts==0.2.0", "aclarai-reasoning==0.2.1", "aclarai-editor==0.2.1", "aclarai-obsidian==0.3.0", "aclarai-hindsight==0.2.0"]
 
 [project.urls]
 Homepage = "https://github.com/robbiemu/aclarai"

@@ -2,7 +2,7 @@
 
 **A local workspace for turning evidence into maintained Markdown.** Start with a Hindsight bank or a Neo4j partition. aclarai builds linked syntheses, concepts, subjects and topics, then proposes edits to existing paragraphs. Each proposal shows the supporting evidence and an exact diff. Approve or reject it as a group. Generated pages remain useful even when you reject every edit.
 
-## Install the 0.2.0 beta
+## Install the 0.3.0 beta
 
 [Start with the coordinated GitHub Release](https://github.com/robbiemu/aclarai/releases). Use the PyPI commands below after the matching files are published, or follow the [verified offline installation](release/OFFLINE.md). The installation needs one Python environment and no source checkouts.
 
@@ -31,7 +31,7 @@ Use `aclarai follow` for foreground updates and `aclarai stop` from another term
 
 | Choose one install | What you get |
 | --- | --- |
-| `pip install aclarai` | Hindsight reader, reasoning, editor and reviewed scratch publication |
+| `pip install aclarai` | Hindsight reader, reasoning, editor and reviewed publication |
 | `pip install 'aclarai[neo4j]'` | Also select a Neo4j partition and use the graph driver |
 | `pip install 'aclarai[extraction]'` | Also convert raw material and inject a local completion model through the Python API |
 | `pip install 'aclarai[full]'` | Both optional client capabilities |
@@ -45,7 +45,7 @@ All profiles keep one authority per workspace. Existing Hindsight knowledge bypa
 - [Spending controls](components/SPENDING.md) describe the optional, separately authorized API path. `aclarai estimate --example` runs locally with synthetic data and zero authorized spend.
 - [Component and duplication audit](docs/architecture-audit.md) identifies the implementation owners and the compatibility code left in this repository.
 
-This beta targets isolated scratch workspaces. It does not claim production vault safety, arbitrary-language interpretation or complete recovery of facts already deleted from a provider. The reader verifies citations and holds incomplete work. Humans decide about proposed changes.
+Work in an isolated scratch workspace. For a first delivery, the [generated folder guide](components/README.md#delivery-to-an-existing-vault) covers review, installation in a new Obsidian subdirectory and withdrawal. Existing notes stay outside the delivery path. The reader checks citations and holds incomplete work. Language coverage is limited. Missing historical facts cannot always be recovered.
 
 ## Contribute
 
