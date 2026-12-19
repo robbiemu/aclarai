@@ -15,7 +15,7 @@ from typing import NotRequired, TypedDict, cast
 from aclarai_contracts import Evidence, Inventory, Ref, Scope, to_dict
 from aclarai_obsidian import canonical
 
-from .profile import Profile, component
+from .profile import Profile, component, private_directory
 from .workflow import Held, fingerprint, revision, scan, token, work
 
 # Integer nanodollars per token. Reconfirm the chosen rates before any approval.
@@ -186,10 +186,7 @@ def bind(profile: Profile, manifest: _Manifest, *, initialize=False) -> _Manifes
         state.mkdir(mode=0o700, parents=True, exist_ok=True)
     path = state / "spending.sqlite"
     if (
-        not state.is_dir()
-        or state.resolve() != state
-        or state.stat().st_mode & 0o077
-        or state.stat().st_uid != os.getuid()
+        not private_directory(state)
         or path.is_symlink()
         or (path.exists() and (not path.is_file() or path.stat().st_nlink != 1))
         or not initialize

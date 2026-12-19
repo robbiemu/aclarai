@@ -20,6 +20,21 @@ def in_vault(path: Path) -> bool:
     )
 
 
+def private_directory(path: Path) -> bool:
+    """Require an accessible, private physical directory without changing it."""
+    try:
+        info = path.lstat()
+        return (
+            stat.S_ISDIR(info.st_mode)
+            and path.resolve() == path
+            and info.st_uid == os.getuid()
+            and info.st_mode & 0o777 == 0o700
+            and os.access(path, os.R_OK | os.W_OK | os.X_OK)
+        )
+    except OSError:
+        return False
+
+
 def component(name: str, *required: str) -> ModuleType:
     module = importlib.import_module("aclarai_" + name)
     if getattr(module, "API_VERSION", None) != API_VERSION or any(

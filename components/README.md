@@ -38,7 +38,7 @@ Select the profile before the subcommand on every invocation. A restricted broke
 
 For a graph workspace, use `aclarai init --backend neo4j` and supply the URI, database, reader user, password file and initialized partition name. Unattended initialization accepts `--uri`, `--database`, `--user`, `--password-file` and `--workspace`. Use a loopback connection or verified TLS. The [graph administrator guide](https://github.com/robbiemu/aclarai-neo4j) covers provisioning.
 
-`doctor --offline` checks the profile, file permissions and versions. It may succeed with a missing reader file and always leaves readiness false. `doctor` also tests bounded read access. It reports only diagnostic codes. Use `--require neo4j`, `--require extraction` or `--require full` to test an optional profile. A missing requirement, conflicting installation or failed read returns exit code 2. Run `preview` for full inventory checks. Use `estimate --example` for a local non-spending illustration.
+`doctor --offline` checks the profile, private state directory, scratch binding, file permissions and versions. It leaves an empty marker unbound. For a hand-written profile, prepare a new empty state directory with mode 0700 on the scratch filesystem. Restore missing state for an existing workspace from a verified backup. It may succeed with a missing reader file and always leaves readiness false. `doctor` also tests bounded read access. It reports only diagnostic codes. Use `--require neo4j`, `--require extraction` or `--require full` to test an optional profile. A missing requirement, conflicting installation or failed read returns exit code 2. Run `preview` for full inventory checks. Use `estimate --example` for a local non-spending illustration.
 
 The optional Python function `aclarai.raw.import_source` accepts raw material for the graph path. With extraction installed, its default result is a document with source spans. Pass an explicit injected completion configuration for candidates. See the [Claimify example](https://github.com/robbiemu/aclarai_claimify). Neither graph writes nor extraction run automatically. Existing Hindsight knowledge goes directly through the reader. DSPy and optimization are separate expert extras.
 
@@ -93,7 +93,7 @@ aclarai stop
 Backfill runs to settlement by default. Use `--cycles 1` for a single bounded
 pass or `--follow` for immediate polling after catch-up. Stop sets a durable
 flag. Resume clears it and reconciles the full scope. SIGINT and SIGTERM also
-request a stop. The unit of work is one source neighborhood or verified Page.
+request a stop. Each `--batch` slot covers one attempted source neighborhood or verified Page, including a failed attempt. A held item waits while the rest of that inventory gets a turn, including across restarts. The limit excludes inventory scans, final history verification and local editorial planning.
 A cycle records its start before reading, compares two complete inventories,
 checks evidence before publishing, then reconciles again before advancing its
 content checkpoint. Full overlap deliberately avoids ordering by client clocks.

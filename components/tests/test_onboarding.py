@@ -103,6 +103,42 @@ def test_default_offline_private_and_no_overwrite(lab, _installed, tmp_path):
     assert snapshot == {f: f.stat().st_mtime_ns for f in tmp_path.rglob("*")}
 
 
+@pytest.mark.parametrize("mode", [0o755, 0o750, 0o711, 0o500])
+def test_doctor_rejects_unsafe_state_before_probe(lab, _installed, tmp_path, mode):
+    lab("init", "--non-interactive")
+    state = tmp_path / ".aclarai/state"
+    state.chmod(mode)
+    try:
+        for flags in (("--offline",), ()):
+            report = lab("doctor", *flags, code=2)
+            assert report["profile"] == "unsafe_state"
+            assert not report["ok"] and not report["ready"]
+            assert report["connection"] == "not_checked"
+        lab("status", code=2)
+        assert not list(state.iterdir()) and state.stat().st_mode & 0o777 == mode
+    finally:
+        state.chmod(0o700)
+    assert lab("doctor", "--offline")["ok"]
+
+
+def test_doctor_verifies_marker_without_binding_or_restoring(lab, _installed, tmp_path):
+    lab("init", "--non-interactive")
+    root = tmp_path / ".aclarai"
+    marker = root / "scratch/.aclarai-scratch"
+    assert lab("doctor", "--offline")["ok"]
+    assert marker.read_bytes() == b"" and not list((root / "state").iterdir())
+    shadow = tmp_path / "shadow"
+    os.link(marker, shadow)
+    assert lab("doctor", "--offline", code=2)["profile"] == "unsafe_scratch"
+    shadow.unlink()
+    lab("review")
+    original = marker.read_bytes()
+    assert original and lab("doctor", "--offline")["ok"]
+    marker.write_bytes(b"SENTINEL")
+    assert lab("doctor", "--offline", code=2)["profile"] == "unsafe_scratch"
+    assert marker.read_bytes() == b"SENTINEL"
+
+
 def test_guide(lab, _installed, monkeypatch, tmp_path):
     monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
     replies = iter(

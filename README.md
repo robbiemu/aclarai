@@ -27,7 +27,7 @@ aclarai resume
 aclarai review
 ```
 
-Use `aclarai follow` for foreground updates and `aclarai stop` from another terminal in the same directory. Start with a small disposable scope. A batch limits work per cycle. Each reconciliation still reads the full authorized inventory. Nothing enrolls a watcher, sends notes to an API or applies an edit automatically.
+Use `aclarai follow` for foreground updates and `aclarai stop` from another terminal in the same directory. Start with a small disposable scope. A batch limits publication attempts per cycle, including held attempts. Each reconciliation still reads the full authorized inventory. Nothing enrolls a watcher, sends notes to an API or applies an edit automatically.
 
 | Choose one install | What you get |
 | --- | --- |

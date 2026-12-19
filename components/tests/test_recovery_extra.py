@@ -93,6 +93,60 @@ def test_late_correction_caught_before_settlement_and_after_restart(
         assert fresh.review() == [review]
 
 
+def test_batch_counts_failed_attempts_and_resumes_fairly(tmp_path, monkeypatch):
+    blocked = [record(f"bad-{i}", f"unknown-{i}", "placeholder") for i in range(4)]
+    reader = Reader(*blocked, TRIAL)
+    config = profile(tmp_path)
+    attempts = []
+    emit = Workspace._emit
+
+    def observed(ws, key, payload):
+        attempts.append(key)
+        return emit(ws, key, payload)
+
+    monkeypatch.setattr(Workspace, "_emit", observed)
+    for index in range(5):
+        with Workspace(config) as restarted:
+            result = restarted.cycle(reader, 1)
+            assert len(attempts) == index + 1
+            assert result["phase"] == ("held" if index == 4 else "catching_up")
+            assert len(result["holds"]) == min(index + 1, 4)
+    assert attempts == [f"source/bad-{i}" for i in range(4)] + ["source/outages"]
+    assert result["processed"] == 1 and result["remaining"] == 4
+    with Workspace(config) as ws:
+        assert ws.cycle(reader, 2)["phase"] == "catching_up"
+        assert len(attempts) == 7
+        assert ws.cycle(reader, 2)["phase"] == "held"
+        assert len(attempts) == 9
+        assert ws.cycle(reader, 1)["phase"] == "catching_up"
+        # A new inventory invalidates the previous round of held attempts.
+        fixed = [
+            replace(e, text=TRIAL.text, ref=replace(e.ref, revision="r2"))
+            for e in blocked
+        ]
+        fresh = ws.cycle(Reader(*fixed, TRIAL), 4)
+        assert fresh["phase"] == "settled" and fresh["processed"] == 4
+        assert fresh["holds"] == {}
+
+
+def test_verification_hold_survives_a_batch_boundary(tmp_path):
+    reader = Reader(MONITOR, TRIAL)
+    original = reader.resolve_evidence
+    reader.resolve_evidence = lambda _refs: Answer(Status.INCOMPLETE)
+    config = profile(tmp_path)
+    with Workspace(config) as ws:
+        first = ws.cycle(reader, 1)
+        assert first["phase"] == "catching_up" and first["processed"] == 0
+    reader.resolve_evidence = original
+    with Workspace(config) as ws:
+        held = ws.cycle(reader, 1)
+        assert held["phase"] == "held" and held["lineage_checkpoint"] is None
+        assert held["holds"] == {"source/beacons": "changed before publication"}
+        verified = ws.cycle(reader, 1)
+        assert verified["phase"] == "settled"
+        assert verified["lineage_checkpoint"] == verified["checkpoint"]
+
+
 @pytest.mark.parametrize("operation", ["inventory", "resolve_evidence"])
 def test_backfill_backs_off_on_pressure_then_finishes(tmp_path, monkeypatch, operation):
     profile(tmp_path, {"gate": GATE})
@@ -279,6 +333,49 @@ STOCK = Page(
     "stock",
     "r1",
 )
+
+
+@pytest.mark.parametrize("prior", ["completed", "interrupted", "ambiguous"])
+def test_legacy_observation_files_keep_exact_support_or_hold(tmp_path, prior):
+    """Private 1.x groups used the provider's observation ID for the filename."""
+    config = profile(tmp_path)
+    observation = replace(
+        record("summary", "new-id", "The two results invite a comparison."),
+        kind="observation",
+        sources=(TRIAL.ref, MONITOR.ref),
+    )
+    reader = Reader(MONITOR, TRIAL, observation)
+    with Workspace(config) as ws:
+        assert ws.cycle(Reader(MONITOR, TRIAL), 10)["phase"] == "settled"
+        keys = ["observation/old-id"]
+        if prior == "ambiguous":
+            keys.append("observation/other")
+        for key in keys:
+            entry = ws._emit(key, (MONITOR, TRIAL))
+            pairs = [[e.ref.source_id, e.ref.unit_id] for e in (MONITOR, TRIAL)]
+            if prior == "interrupted":
+                ws.data["intents"][key] = pairs
+            else:
+                ws.data["completed"][key] = dict(entry, dependencies=pairs)
+        ws.save()
+        original = snapshot(ws)
+    with Workspace(config) as restarted:
+        result = restarted.cycle(reader, 10)
+        assert snapshot(restarted) == original
+        assert not any(
+            k.startswith("observation-set/") for k in restarted.data["completed"]
+        )
+        if prior == "ambiguous":
+            assert result["phase"] == "held"
+            assert set(result["holds"]) == set(keys)
+            assert set(result["holds"].values()) == {
+                "ambiguous legacy observation links"
+            }
+        else:
+            assert result["phase"] == "settled" and not result["holds"]
+            assert not restarted.data["intents"]
+            assert restarted.cycle(reader, 10)["processed"] == 0
+        assert snapshot(restarted) == original
 
 
 def test_stock_rename_holds_withdrawal_and_verified_recovery(tmp_path):

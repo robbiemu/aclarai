@@ -6,9 +6,10 @@ import fcntl
 import json
 import os
 import re
+import stat
 import time
 from collections import defaultdict
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import replace
 from typing import NotRequired, Self, TypeAlias, TypedDict
 
@@ -36,7 +37,7 @@ from aclarai_obsidian import (
 )
 
 from .lineage import JournalStore
-from .profile import Profile, component
+from .profile import Profile, component, private_directory
 
 PROCESSING = "v1.0.1"
 KINDS = {"synthesis", "concept", "topic", "subject"}
@@ -56,7 +57,14 @@ class _Head(TypedDict):
     without_target: int
 
 
+class _Sweep(TypedDict):
+    inventory: str
+    held: dict[str, str]
+    verification_failed: bool
+
+
 class _Progress(TypedDict):
+    sweep: NotRequired[_Sweep]
     identity: str
     completed: dict[str, _Publication]
     holds: dict[str, str]
@@ -175,6 +183,12 @@ def token(inv: Inventory) -> str:
     )
 
 
+def _observation_key(scope: Scope, pairs: Iterable[tuple[str, str]]) -> str:
+    # Re-extraction can replace the representation. Only its backing occurrence
+    # identities determine this group. The revision still covers every leaf.
+    return "observation-set/" + fingerprint([scope, sorted(set(pairs))])
+
+
 def work(inv: Inventory) -> Iterator[tuple[str, _Payload]]:
     grouped: defaultdict[str, list[Evidence]] = defaultdict(list)
     for e in inv.evidence:
@@ -182,14 +196,23 @@ def work(inv: Inventory) -> Iterator[tuple[str, _Payload]]:
             grouped[e.ref.source_id].append(e)
     # Consolidation can establish a new neighborhood across several documents.
     # Use its grounding, never the paraphrase as an extra observation.
-    by_ref = {e.ref: e for e in inv.evidence}
-    seen: set[tuple[Ref, ...]] = set()
-    for e in inv.evidence:
-        if e.kind == "observation" and len({r.source_id for r in e.sources}) > 1:
-            key = tuple(sorted(e.sources, key=canonical))
-            if key not in seen:
-                seen.add(key)
-                yield "observation/" + e.ref.unit_id, tuple(by_ref[r] for r in key)
+    if any(item.kind == "observation" for item in inv.evidence):
+        reason = component("reasoning", "observation_support")
+        support = reason.observation_support(inv.evidence)
+        if support.status != Status.COMPLETE:
+            raise Held("unresolved observation support")
+        groups: dict[str, tuple[Evidence, ...]] = {}
+        for _, leaves in support.items:
+            if len({item.ref.source_id for item in leaves}) < 2:
+                continue
+            key = _observation_key(
+                inv.scope, ((item.ref.source_id, item.ref.unit_id) for item in leaves)
+            )
+            if key not in groups:
+                groups[key] = tuple(
+                    sorted(leaves, key=lambda item: canonical(item.ref))
+                )
+        yield from sorted(groups.items())
     for src, items in sorted(grouped.items()):
         yield "source/" + src, tuple(items)
     for page in inv.pages:
@@ -223,6 +246,37 @@ def preview(provider: Knowledge, scope: Scope) -> dict[str, object]:
     }
 
 
+def check_scratch(profile: Profile, *, bind: bool = False) -> None:
+    """Inspect just the scratch marker. Only a writer may bind an empty marker."""
+    vault = profile.vault
+    if vault.stat().st_dev != profile.state.stat().st_dev or not os.access(
+        vault, os.R_OK | os.W_OK | os.X_OK
+    ):
+        raise Held("scratch and state must be accessible on one filesystem")
+    marker = vault / ".aclarai-scratch"
+    binding = fingerprint([profile.scope, str(profile.state)]).encode("ascii")
+    flags = (os.O_RDWR if bind else os.O_RDONLY) | os.O_NOFOLLOW | os.O_NONBLOCK
+    if not os.access(marker, os.R_OK | os.W_OK) or not stat.S_ISREG(
+        marker.lstat().st_mode
+    ):
+        raise Held("unsafe workspace marker")
+    with os.fdopen(os.open(marker, flags), "r+b" if bind else "rb") as fd:
+        info = os.fstat(fd.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+            raise Held("unsafe workspace marker")
+        if bind:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+        current = fd.read(len(binding) + 1)
+        if current and current != binding:
+            raise Held(
+                "scratch workspace already bound to a different authority or state"
+            )
+        if bind and not current:
+            fd.write(binding)
+            fd.flush()
+            os.fsync(fd.fileno())
+
+
 class Workspace:
     def __init__(self, profile: Profile) -> None:
         self.p = profile
@@ -233,7 +287,7 @@ class Workspace:
         )
         self.state = profile.state
         self.state.mkdir(mode=0o700, parents=True, exist_ok=True)
-        if self.state.stat().st_mode & 0o077 or self.state.stat().st_uid != os.getuid():
+        if not private_directory(self.state):
             raise ValueError("private state directory required")
         self.file = self.state / "progress.json"
         self.stop = self.state / "STOP"
@@ -244,21 +298,7 @@ class Workspace:
         try:
             fcntl.flock(self.lock, fcntl.LOCK_EX)
             self.data = self.read()
-            marker = self.p.vault / ".aclarai-scratch"
-            binding = fingerprint([self.p.scope, str(self.state)])
-            if marker.is_symlink() or marker.stat().st_nlink != 1:
-                raise Held("unsafe workspace marker")
-            with marker.open("r+") as fd:
-                fcntl.flock(fd, fcntl.LOCK_EX)
-                current = fd.read()
-                if not current:
-                    fd.write(binding)
-                    fd.flush()
-                    os.fsync(fd.fileno())
-                elif current != binding:
-                    raise Held(
-                        "scratch workspace already bound to a different authority or state"
-                    )
+            check_scratch(self.p, bind=True)
             self.pub = Publisher(self.p.vault, self.state, self.p.scope)
             self.reconcile_journal()
             return self
@@ -529,6 +569,42 @@ class Workspace:
             "previous": entry,
         }
 
+    def _preserve_observation_links(self, tasks: dict[str, _Payload]) -> None:
+        """Use a private 1.x filename only for a single exact prior support set."""
+        completed = self.data["completed"]
+        intents = self.data.get("intents", {})
+        by_group: defaultdict[str, set[str]] = defaultdict(set)
+        ambiguous: set[str] = set()
+        for key in completed.keys() | intents.keys():
+            if not key.startswith("observation/"):
+                continue
+            prior = []
+            if key in completed:
+                prior.append(completed[key].get("dependencies", []))
+            if key in intents:
+                prior.append(intents[key])
+            if not all(prior):
+                raise Held("legacy observation has no recorded backing identities")
+            groups = {
+                _observation_key(self.p.scope, ((s, u) for s, u in deps))
+                for deps in prior
+            }
+            if len(groups) > 1:
+                ambiguous.update(groups)
+            for group in groups:
+                by_group[group].add(key)
+        for group, keys in by_group.items():
+            if group not in tasks:
+                continue
+            if group in completed or group in intents:
+                keys.add(group)
+            payload = tasks.pop(group)
+            if len(keys) == 1 and group not in ambiguous:
+                tasks[next(iter(keys))] = payload
+            else:
+                for key in keys:
+                    self.data["holds"][key] = "ambiguous legacy observation links"
+
     def cycle(self, provider: Knowledge, batch: int) -> dict[str, object]:
         if batch <= 0:
             raise ValueError("batch must be positive")
@@ -542,6 +618,7 @@ class Workspace:
             d["holds"] = {"page/" + h.id: h.reason for h in inv.holds}
             completed = d["completed"]
             intents = d.setdefault("intents", {})
+            self._preserve_observation_links(tasks)
             available = {(e.ref.source_id, e.ref.unit_id) for e in inv.evidence}
             for key in (completed.keys() | intents.keys()) - tasks.keys():
                 d["holds"].setdefault(
@@ -570,8 +647,16 @@ class Workspace:
                     or not self._current(completed[k])
                 )
             ]
-            # Continue past poison records before retrying blocked work.
+            # A failed attempt consumes one slot. Defer it until this inventory
+            # has had one full pass, including across a stop or process restart.
+            sweep = d.get("sweep")
+            if sweep is None or sweep["inventory"] != version:
+                sweep = {"inventory": version, "held": {}, "verification_failed": False}
+                d["sweep"] = sweep
             queue.sort(key=lambda k: k in previous_holds)
+            for key in queue:
+                if key in sweep["held"]:
+                    d["holds"][key] = sweep["held"][key]
             d["remaining"] = len(queue)
             d["phase"] = "publishing"
             if version != d["checkpoint"]:
@@ -580,12 +665,13 @@ class Workspace:
             started = time.monotonic()
             done = 0
             verified: set[Ref] = set()
-            verification_failed = False
+            attempts = 0
             for key in queue:
-                if done >= batch:
+                if attempts >= batch or self.stop.exists():
                     break
-                if self.stop.exists():
-                    break
+                if key in sweep["held"]:
+                    continue
+                attempts += 1
                 try:
                     payload = tasks[key]
                     expected = (
@@ -594,7 +680,7 @@ class Workspace:
                         else tuple(e.ref for e in payload)
                     )
                     if not self._verified(provider, expected):
-                        verification_failed = True
+                        sweep["verification_failed"] = True
                         raise Held("changed before publication")
                     verified.update(expected)
                     if (
@@ -625,7 +711,8 @@ class Workspace:
                     done += 1
                     self.save()
                 except (Conflict, Held) as e:
-                    d["holds"][key] = str(e)
+                    sweep["held"][key] = d["holds"][key] = str(e)
+                    self.save()
             d["holds"].update(d.get("retired", {}))
             emitted = time.monotonic()
             if token(scan(provider, self.p.scope)) != version:
@@ -636,7 +723,11 @@ class Workspace:
                 d["phase"] = "catching_up"
             else:
                 heads = None
-                if not inv.holds and not verification_failed and self.journal.plugin:
+                if (
+                    not inv.holds
+                    and not sweep["verification_failed"]
+                    and self.journal.plugin
+                ):
                     if version != d.get("lineage_checkpoint"):
                         remaining = tuple(
                             e.ref for e in inv.evidence if e.ref not in verified
@@ -659,6 +750,7 @@ class Workspace:
                     self._commit_lineage(version, heads)
                 d["phase"] = "held" if d["holds"] else "settled"
                 d["checkpoint"] = version
+                d.pop("sweep", None)
             self.save()
             return {
                 **self.status(),

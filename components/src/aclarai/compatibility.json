@@ -32,6 +32,8 @@
       "module": "aclarai_reasoning",
       "callables": [
         "synthesize",
+        "originals",
+        "observation_support",
         "compare",
         "risks"
       ]

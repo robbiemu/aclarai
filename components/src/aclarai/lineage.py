@@ -10,7 +10,7 @@ from pathlib import Path
 from aclarai_contracts import Continuity, Scope
 from aclarai_obsidian import canonical
 
-from .profile import component
+from .profile import component, private_directory
 
 
 class JournalStore:
@@ -31,13 +31,7 @@ class JournalStore:
             raise ValueError("invalid lineage key")
         if create:
             self.directory.mkdir(mode=0o700, exist_ok=True)
-        info = self.directory.lstat()
-        if (
-            self.directory.is_symlink()
-            or not self.directory.is_dir()
-            or info.st_mode & 0o077
-            or info.st_uid != os.getuid()
-        ):
+        if not private_directory(self.directory):
             raise ValueError("unsafe lineage directory")
         path = self.directory / (key + ".json")
         if path.is_symlink():

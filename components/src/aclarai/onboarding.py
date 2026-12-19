@@ -303,7 +303,8 @@ def diagnose(args) -> dict:
     ):
         return report
     try:
-        from .profile import Profile
+        from .profile import Profile, private_directory
+        from .workflow import check_scratch
 
         p = Profile.load(args.profile)
         report["backend"] = p.scope.provider
@@ -325,6 +326,20 @@ def diagnose(args) -> dict:
         )
         return report
 
+    if not private_directory(p.state):
+        report.update(
+            profile="unsafe_state",
+            next="Check the original private state directory, its owner and mode 0700. Restore missing state from a verified backup.",
+        )
+        return report
+    try:
+        check_scratch(p)
+    except (ValueError, OSError):
+        report.update(
+            profile="unsafe_scratch",
+            next="Check the original scratch binding, permissions and shared filesystem with state.",
+        )
+        return report
     report["profile"] = "ok"
     report["credential"] = _credential(credential)
     if report["credential"] == "unsafe" or (
