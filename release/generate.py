@@ -81,27 +81,26 @@ def render(name: str, records: dict) -> str:
     tag = PACKAGES[name]["tag"]
     outputs = [name, SERVER] if name == "aclarai-hindsight" else [name]
     root = "project/components" if name == CLIENT else "project"
-    selection = []
-    for package in outputs:
-        base = artifact(package)
-        selection.append(
-            f"{package}) cp payload/{base}-py3-none-any.whl payload/{base}.tar.gz dist/ ;;"
-        )
-    upload = (
-        (HERE / "templates/registry.yml.in")
-        .read_text()
-        .replace("@@SELECT@@", indent("\n".join(selection), " " * 12))
-    )
+    upload = (HERE / "templates/registry.yml.in").read_text()
     registries = []
-    for registry, endpoint in (
-        ("testpypi", "test.pypi.org"),
-        ("pypi", "upload.pypi.org"),
-    ):
-        registries.append(
-            upload.replace("@@DESTINATION@@", registry).replace(
-                "@@URL@@", f"repository-url: https://{endpoint}/legacy/"
+    for package in outputs:
+        # PyPI scopes a token to every project matching the asserted identity.
+        # Different environments separate the two packages built by Hindsight.
+        guard = f" && inputs.package == '{package}'" if len(outputs) > 1 else ""
+        base = artifact(package)
+        selection = f"{package}) cp payload/{base}-py3-none-any.whl payload/{base}.tar.gz dist/ ;;"
+        for registry, endpoint in (
+            ("testpypi", "test.pypi.org"),
+            ("pypi", "upload.pypi.org"),
+        ):
+            environment = registry + ("-server" if package == SERVER else "")
+            registries.append(
+                upload.replace("@@SELECT@@", indent(selection, " " * 12))
+                .replace("@@DESTINATION@@", registry)
+                .replace("@@ENVIRONMENT@@", environment)
+                .replace("@@GUARD@@", guard)
+                .replace("@@URL@@", f"repository-url: https://{endpoint}/legacy/")
             )
-        )
     deps = []
     builds = []
     for package in required(name):

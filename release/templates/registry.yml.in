@@ -1,11 +1,11 @@
 # Isolated upload jobs never check out or execute release sources.
-  @@DESTINATION@@:
+  @@ENVIRONMENT@@:
     name: Publish ${{ inputs.package }} to @@DESTINATION@@
     needs: approve-inputs
-    if: inputs.destination == '@@DESTINATION@@'
+    if: inputs.destination == '@@DESTINATION@@'@@GUARD@@
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    environment: @@DESTINATION@@
+    environment: @@ENVIRONMENT@@
     permissions:
       id-token: write
     steps:

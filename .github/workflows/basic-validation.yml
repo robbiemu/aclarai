@@ -39,6 +39,8 @@ jobs:
                   loader = ComposeLoader if path.match("docker-compose.external-*.yml") else yaml.SafeLoader
                   list(yaml.load_all(path.read_bytes(), Loader=loader))
           PY
+      - name: Check package-specific publishing identities and permissions
+        run: python -I -B release/check_publishers.py
       - name: Check all Compose profiles without starting services
         run: |
           cp .env.example .env
