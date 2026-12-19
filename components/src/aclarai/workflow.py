@@ -256,6 +256,7 @@ class Workspace:
                 for k in ("phase", "remaining", "checkpoint", "holds", "applied")
             },
             "paused": self.stop.exists(),
+            "superseded_for_review": sorted(d.get("superseded", {})),
             "completed": len(d["completed"]),
             "pending": list(d["pending"]),
         }
@@ -395,6 +396,62 @@ class Workspace:
                     "source withdrawn or changed; review applied text"
                 )
 
+    def _replacement(self, key, prior, payload, inv):
+        """Only an entirely re-extracted native document can supersede a set.
+
+        This never rebinds a fact citation, a stock Page, or an applied review.
+        A missing subset or explicit invalidation still requires human review.
+        """
+        if (
+            not key.startswith("source/")
+            or inv.scope.provider != "hindsight"
+            or not prior
+            or not payload
+            or inv.holds
+        ):
+            return False
+        old = {tuple(pair) for pair in prior["dependencies"]}
+        source = key.removeprefix("source/")
+        if not old or any(s != source or s == unit for s, unit in old):
+            return False
+        if any(
+            e.ref.source_id != source
+            or e.ref.unit_id == source
+            or e.metadata.get("hindsight", {}).get("type")
+            not in ("world", "experience")
+            or (source, e.ref.unit_id) in old
+            for e in payload
+        ):
+            return False
+        return not any(
+            (r.source_id, r.unit_id) in old
+            for _, group in self.pub.history()
+            for edit in group.edits
+            for r in edit.citations
+        )
+
+    def _archive(self, key, entry):
+        # Retain immutable last-good bytes and the old dependency set before
+        # publishing a new document revision. Recovery can resume the same intent.
+        archive = self.state / "superseded" / fingerprint([key, entry["revision"]])
+        archive.mkdir(parents=True, mode=0o700, exist_ok=True)
+        for stem, expected in entry["files"].items():
+            target = archive / (stem + ".md")
+            if not target.exists():
+                path = self.pub.generated / target.name
+                if path.is_symlink() or not path.is_file():
+                    raise Conflict("missing previous revision")
+                text = path.read_bytes().decode()
+                if digest(text) != expected:
+                    raise Conflict("previous revision changed")
+                atomic_file(self.state, target, text, None)
+            if target.is_symlink() or digest(target.read_bytes().decode()) != expected:
+                raise Conflict("archive verification failed")
+        self.data.setdefault("superseded", {})[archive.name] = {
+            "key": key,
+            "previous": entry,
+        }
+
     def cycle(self, provider, batch):
         if batch <= 0:
             raise ValueError("batch must be positive")
@@ -413,11 +470,15 @@ class Workspace:
                 d["holds"].setdefault(
                     key, "absent from complete inventory; review deletion separately"
                 )
+            replacements = set()
             for key in tasks:
                 pinned = completed.get(key, {}).get("dependencies", []) + intents.get(
                     key, []
                 )
                 if any(tuple(pair) not in available for pair in pinned):
+                    if self._replacement(key, completed.get(key), tasks[key], inv):
+                        replacements.add(key)
+                        continue
                     d["holds"][key] = (
                         "previous supporting unit withdrawn; review deletion separately"
                     )
@@ -460,6 +521,10 @@ class Workspace:
                         and token(scan(provider, self.p.scope)) != version
                     ):
                         raise Held("stock Page changed during verification")
+                    if key in replacements:
+                        if token(scan(provider, self.p.scope)) != version:
+                            raise Held("replacement changed during verification")
+                        self._archive(key, completed[key])
                     intents[key] = [[r.source_id, r.unit_id] for r in expected]
                     self.save()
                     entry = self._emit(key, payload)

@@ -70,7 +70,7 @@ def exercise(server, client):
     ) as proc:
         try:
             assert json.loads(proc.stdout.readline())["phase"] == "settled"
-            server.put("E1", "The short outage lasted only two seconds.")
+            detail = server.put("E1", "The short outage lasted only two seconds.")
             start = time.monotonic()
             while time.monotonic() - start < 40:
                 status = json.loads(proc.stdout.readline())
@@ -105,6 +105,19 @@ def exercise(server, client):
     }
     server.delete(trial.ref.unit_id)
     assert run("backfill")["pending"] == []
+    server.delete(detail.ref.unit_id)
+    replacement = server.put(
+        "E1", TRIALS[0][1] + " The brief outage lasted two seconds."
+    )
+    result = run("backfill")
+    assert result["phase"] == "settled" and len(result["superseded_for_review"]) == 1, (
+        result
+    )
+    (updated,) = run("review")
+    assert all(
+        e["ref"]["unit_id"] == replacement.ref.unit_id for e in updated["evidence"]
+    )
+    assert run("backfill")["processed"] == 0
     capture = (root / "capture").read_text()
     assert not any(
         word in capture
