@@ -69,7 +69,7 @@ class Profile:
             if key in options:
                 self.external(options[key])
         if self.scope.provider == "hindsight":
-            module = component("hindsight", "HindsightProvider")
+            module = component("hindsight", "HindsightProvider", "EvidenceJournal")
             provider = module.HindsightProvider(self.scope, **options)
         else:
             module = component("neo4j", "Provider")

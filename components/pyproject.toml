@@ -4,12 +4,12 @@ build-backend = "hatchling.build"
 
 [project]
 name = "aclarai-workspace"
-version = "1.0.1"
+version = "1.1.0"
 requires-python = ">=3.11"
-dependencies = ["aclarai-contracts>=1,<2","aclarai-reasoning>=1.0.1,<2","aclarai-editor>=1,<2","aclarai-obsidian>=1,<2"]
+dependencies = ["aclarai-contracts>=1.1,<2","aclarai-reasoning>=1.0.1,<2","aclarai-editor>=1,<2","aclarai-obsidian>=1,<2"]
 
 [project.optional-dependencies]
-hindsight = ["aclarai-hindsight>=1,<2"]
+hindsight = ["aclarai-hindsight>=1.1,<2"]
 neo4j = ["aclarai-neo4j>=1,<2"]
 importers = ["aclarai-import>=1,<2"]
 claimify = ["aclarai-claimify[contracts]>=0.1"]

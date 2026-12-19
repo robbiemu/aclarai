@@ -1,6 +1,6 @@
 # Scoped workspaces
 
-This is the v1 command host. Keep the existing services and the workspace CLI
+This is the 1.1 command host. Keep the existing services and the workspace CLI
 in separate environments. The CLI does not start a watcher, scheduler or queue.
 A workspace selects one provider. There is no background graph synchronization.
 
@@ -145,6 +145,63 @@ synthesis. Inspect `superseded_for_review` in status and the corresponding
 original revisions. Applied groups that cite those facts block replacement.
 Partial withdrawals, unverified inventories, held Pages and missing documents
 also require reconciliation. Never delete a previous revision automatically.
+
+### Reviewing evidence after re-extraction
+
+Install the 1.1 contracts, Hindsight client and workspace together. On the next
+complete authorized scan, existing workspaces start tracking currently visible
+facts. Historical revisions already missing from the provider cannot be
+recovered from a new scan. No additional service component is required.
+
+The Hindsight plugin maintains scoped logical IDs. Native citations still pin
+the exact UUID and revision. A new UUID gets a distinct logical ID by default.
+The stock broker cannot attest to an exact source occurrence. Matching text
+can therefore suggest a candidate but cannot transfer an identity by itself.
+
+1. Check `workspace_cli status`. The `lineage_for_review` map counts pending
+   old units by source. Its `lineage_without_target` subset counts units with
+   no remaining eligible successor. Unresolved historical decisions can
+   coexist with a settled synthesis. Check publication holds separately.
+2. Run `workspace_cli lineage "$SOURCE"` in the trusted workspace. The
+   `current` array is local history as of the displayed checkpoint. Each
+   entry includes a logical `id` and native `evidence.ref`. Inspect the last
+   history entry's `open` batches. Each key is the earlier snapshot head
+   and each value lists the eligible before and after native unit IDs.
+3. To resolve a logical ID now, run
+   `workspace_cli lineage "$SOURCE" --resolve "$LOGICAL_ID"`. This requires
+   a fresh authorized inventory and exact current evidence. An obsolete or
+   unverified ID cannot return a cached fact.
+4. Record a decision only after reviewing both revisions. Copy `HEAD` from
+   the latest view and `BASE` from its open batch. Use separate `--before`
+   and `--after` arguments for each native unit. Select one decision at a
+   time and reread the head after each change.
+
+```sh
+workspace_cli relate "$SOURCE" --head "$HEAD" --base "$BASE" \
+  --relation correction --before "$OLD_UNIT" --after "$NEW_UNIT"
+```
+
+Use `merge` for several old units and one new one, `split` for the reverse,
+or `withdrawn` for one old unit with no successor. These keep historical IDs
+retired. Only use `same` with `--confirm-occurrence` after independently
+confirming the same original occurrence and unchanged support. Similar wording
+or a shared chunk is insufficient. If the source cannot be checked, leave the
+decision open. Neither review nor automatic continuity transfers an approval,
+clears a publication hold or changes the provider.
+
+Keep `lineage-v1/` private. It contains evidence text, provenance and history.
+Back it up with `progress.json`, the edit journal and the rest of workspace
+state while the follower is stopped. Resume after interruption. A staged
+object outside the committed chain cannot affect a lookup. Restore only a
+consistent state set. A new current-state rebuild may produce the same pages
+but cannot restore decisions or old IDs from a missing history.
+
+For a synthetic loopback test, add `hindsight-api-slim==1.3.1` and
+`pg0-embedded==0.18.1` to a separate installed workspace environment and run
+`python -I -B components/tests/installed_continuity.py --disposable` from
+the host checkout. This test uses its own API, database and mock inference.
+
+### Rollback
 
 For a full rollback stop polling, undo approved groups in reverse order and
 preserve journals and any spending ledger. Switch back to the recorded previous

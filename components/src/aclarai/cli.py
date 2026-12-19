@@ -31,6 +31,23 @@ def run(args):
     if cmd == "stop":
         space.stop.touch(mode=0o600)
         return space.status()
+    if cmd in ("lineage", "relate"):
+        with space:
+            if cmd == "lineage" and args.resolve is None:
+                return space.lineage(args.source)
+            with p.connect() as reader:
+                if cmd == "lineage":
+                    return space.resolve_identity(reader, args.source, args.resolve)
+                return space.relate(
+                    reader,
+                    args.source,
+                    args.head,
+                    args.relation,
+                    args.before,
+                    args.after,
+                    args.confirm_occurrence,
+                    args.base,
+                )
     if cmd in ("review", "reject", "rollback", "apply"):
         with space:
             if cmd == "review":
@@ -96,6 +113,31 @@ def main():
         cmd.add_argument("--interval", type=float, default=10)
         cmd.add_argument("--follow", action="store_true")
     commands.add_parser("estimate").add_argument("--plan", required=True)
+    history = commands.add_parser("lineage", help="inspect local evidence history")
+    history.add_argument("source")
+    history.add_argument(
+        "--resolve", metavar="ID", help="verify a logical ID against the provider"
+    )
+    decision = commands.add_parser("relate", help="record a local evidence decision")
+    decision.add_argument("source")
+    decision.add_argument("--head", required=True, help="exact reviewed history head")
+    decision.add_argument(
+        "--base", help="select an earlier open batch by its prior head"
+    )
+    decision.add_argument(
+        "--relation",
+        required=True,
+        choices=["same", "merge", "split", "correction", "withdrawn"],
+    )
+    decision.add_argument(
+        "--before", required=True, action="append", metavar="OLD_UNIT"
+    )
+    decision.add_argument("--after", default=[], action="append", metavar="NEW_UNIT")
+    decision.add_argument(
+        "--confirm-occurrence",
+        action="store_true",
+        help="attest that both facts refer to the exact same source occurrence",
+    )
     commands.add_parser("reject").add_argument("group")
     commands.add_parser("apply").add_argument("--approve", required=True)
     commands.add_parser("rollback").add_argument("approval")

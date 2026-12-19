@@ -20,6 +20,7 @@ from aclarai_obsidian import (
     digest,
 )
 
+from .lineage import JournalStore
 from .profile import component
 
 PROCESSING = "v1.0.1"
@@ -185,6 +186,7 @@ class Workspace:
             raise ValueError("private state directory required")
         self.file = self.state / "progress.json"
         self.stop = self.state / "STOP"
+        self.journal = JournalStore(profile.scope, self.state)
 
     def __enter__(self):
         self.lock = (self.state / "lock").open("a+")
@@ -222,6 +224,12 @@ class Workspace:
             data = json.loads(self.file.read_bytes())
             if data["identity"] != identity:
                 raise Held("workspace migration requires explicit identity mapping")
+            if ("lineage" in data or "lineage_root" in data) and data.get(
+                "lineage_root"
+            ) != fingerprint(
+                [identity, data.get("lineage_checkpoint"), data.get("lineage")]
+            ):
+                raise Held("evidence checkpoint mismatch")
             return data
         return {
             "identity": identity,
@@ -241,6 +249,11 @@ class Workspace:
         if old != new:
             atomic_file(self.state, self.file, new, old)
 
+    def _commit_lineage(self, version, heads):
+        self.data["lineage"] = heads
+        self.data["lineage_checkpoint"] = version
+        self.data["lineage_root"] = fingerprint([self.data["identity"], version, heads])
+
     def reconcile_journal(self):
         applied = {a: g.id for a, g in self.pub.history()}
         for gid in applied.values():
@@ -257,6 +270,17 @@ class Workspace:
             },
             "paused": self.stop.exists(),
             "superseded_for_review": sorted(d.get("superseded", {})),
+            "lineage_for_review": {
+                source: row["pending"]
+                for source, row in d.get("lineage", {}).items()
+                if row["pending"]
+            },
+            "lineage_without_target": {
+                source: row["without_target"]
+                for source, row in d.get("lineage", {}).items()
+                if row["without_target"]
+            },
+            "lineage_checkpoint": d.get("lineage_checkpoint"),
             "completed": len(d["completed"]),
             "pending": list(d["pending"]),
         }
@@ -363,6 +387,11 @@ class Workspace:
                 for group in result.items:
                     if (
                         self._intent(group) not in d["declined"]
+                        and not any(
+                            "source/" + r.source_id in d["holds"]
+                            for e in group.edits
+                            for r in e.citations
+                        )
                         and group.id not in d["applied"].values()
                         and not self.pub.withdrawn(group)
                         and self._basis(group) not in d.get("reversals", [])
@@ -397,30 +426,13 @@ class Workspace:
                 )
 
     def _replacement(self, key, prior, payload, inv):
-        """Only an entirely re-extracted native document can supersede a set.
-
-        This never rebinds a fact citation, a stock Page, or an applied review.
-        A missing subset or explicit invalidation still requires human review.
-        """
-        if (
-            not key.startswith("source/")
-            or inv.scope.provider != "hindsight"
-            or not prior
-            or not payload
-            or inv.holds
-        ):
+        """A provider may authorize a new source synthesis, never an applied edit."""
+        if not key.startswith("source/") or not prior or inv.holds:
             return False
-        old = {tuple(pair) for pair in prior["dependencies"]}
-        source = key.removeprefix("source/")
-        if not old or any(s != source or s == unit for s, unit in old):
-            return False
-        if any(
-            e.ref.source_id != source
-            or e.ref.unit_id == source
-            or e.metadata.get("hindsight", {}).get("type")
-            not in ("world", "experience")
-            or (source, e.ref.unit_id) in old
-            for e in payload
+        policy = self.journal.plugin
+        old = frozenset(tuple(pair) for pair in prior["dependencies"])
+        if not policy or not policy.can_supersede(
+            key.removeprefix("source/"), old, payload, inv
         ):
             return False
         return not any(
@@ -502,6 +514,8 @@ class Workspace:
             self.save()
             started = time.monotonic()
             done = 0
+            verified = set()
+            verification_failed = False
             for key in queue:
                 if done >= batch:
                     break
@@ -515,7 +529,9 @@ class Workspace:
                         else tuple(e.ref for e in payload)
                     )
                     if not self._verified(provider, expected):
+                        verification_failed = True
                         raise Held("changed before publication")
+                    verified.update(expected)
                     if (
                         isinstance(payload, Page)
                         and token(scan(provider, self.p.scope)) != version
@@ -554,7 +570,28 @@ class Workspace:
             elif d["remaining"] > len(set(queue) & d["holds"].keys()):
                 d["phase"] = "catching_up"
             else:
+                heads = None
+                if not inv.holds and not verification_failed and self.journal.plugin:
+                    if version != d.get("lineage_checkpoint"):
+                        remaining = tuple(
+                            e.ref for e in inv.evidence if e.ref not in verified
+                        )
+                        if remaining and not self._verified(provider, remaining):
+                            raise Held("unverified evidence history")
+                    heads = self.journal.plugin.advance(
+                        d.get("lineage", {}),
+                        inv,
+                        provider,
+                        unchanged=version == d.get("lineage_checkpoint"),
+                    )
+                    if (
+                        heads != d.get("lineage")
+                        and token(scan(provider, self.p.scope)) != version
+                    ):
+                        raise Held("changed during evidence reconciliation")
                 self._plan(inv)
+                if heads is not None:
+                    self._commit_lineage(version, heads)
                 d["phase"] = "held" if d["holds"] else "settled"
                 d["checkpoint"] = version
             self.save()
@@ -583,6 +620,75 @@ class Workspace:
             and len(answer.items) == len(refs)
             and {e.ref for e in answer.items if e.valid} == set(refs)
         )
+
+    def _binding(self, source):
+        binding = self.data.get("lineage", {}).get(source)
+        if not binding or not self.journal.plugin:
+            raise Held("no evidence history for this source")
+        return binding["head"]
+
+    def lineage(self, source):
+        """Local history is a record of a scan. It cannot attest currentness."""
+        head = self._binding(source)
+        return {
+            "checkpoint": self.data["lineage_checkpoint"],
+            **self.journal.plugin.describe(source, head),
+        }
+
+    def _live_inventory(self, provider):
+        inv = self._stable(provider)
+        version = token(inv)
+        if (
+            self.data["phase"] not in ("held", "settled")
+            or inv.holds
+            or version != self.data.get("lineage_checkpoint")
+            or version != self.data["checkpoint"]
+            or not self._verified(provider, tuple(e.ref for e in inv.evidence))
+        ):
+            raise Held("evidence changed or unverified, reconcile first")
+        return inv
+
+    def resolve_identity(self, provider, source, logical_id):
+        """Resolve only a logical ID. Never accept or redirect a native citation."""
+        head = self._binding(source)
+        inv = self._live_inventory(provider)
+        result = self.journal.plugin.resolve(source, head, logical_id, inv, provider)
+        if result and token(scan(provider, self.p.scope)) == self.data["checkpoint"]:
+            return result
+        raise Held("identity has no verified current binding")
+
+    def relate(
+        self,
+        provider,
+        source,
+        head,
+        relation,
+        before,
+        after,
+        confirm_occurrence=False,
+        base=None,
+    ):
+        if self._binding(source) != head:
+            raise Held("evidence review has changed")
+        inv = self._live_inventory(provider)
+        result = self.journal.plugin.decide(
+            source,
+            head,
+            inv,
+            provider,
+            relation,
+            before,
+            after,
+            confirm_occurrence,
+            base,
+        )
+        if token(scan(provider, self.p.scope)) != self.data["checkpoint"]:
+            raise Held("changed during evidence review")
+        self._commit_lineage(
+            self.data["checkpoint"], {**self.data["lineage"], source: result}
+        )
+        self.save()
+        return result
 
     def review(self):
         reviews = []
