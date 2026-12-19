@@ -137,6 +137,15 @@ compensated only over exact known bytes. A completed one is adopted. Preserve
 the journal and resolve unexpected changes manually. Keep other writers idle
 during replacement.
 
+Hindsight can replace every fact ID when a document changes. If the same
+document has a wholly new, verified set of native facts, the host preserves
+the old files and dependencies under private state before publishing a new
+synthesis. Inspect `superseded_for_review` in status and the corresponding
+`superseded/` archive. Old citations and approval digests stay tied to their
+original revisions. Applied groups that cite those facts block replacement.
+Partial withdrawals, unverified inventories, held Pages and missing documents
+also require reconciliation. Never delete a previous revision automatically.
+
 For a full rollback stop polling, undo approved groups in reverse order and
 preserve journals and any spending ledger. Switch back to the recorded previous
 revisions and their original environments. Archive the dedicated generated
