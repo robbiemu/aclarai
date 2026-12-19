@@ -120,3 +120,11 @@ Detailed project documentation, including architectural decisions, technical spe
 ## License
 
 This project is licensed under the GNU Lesser General Public License Version 3. See the [LICENSE](LICENSE) file for details.
+
+## Component workspaces
+
+The [v1 workspace command and installation guide](components/README.md) covers
+independent Hindsight and Neo4j profiles, local publication, review and recovery.
+The legacy graph services now use the adjacent aclarai-contracts and
+aclarai-neo4j checkouts. Keep those beside this repository for uv and Compose
+builds. Use the separate components environment for a Hindsight-only install.

@@ -1,7 +1,8 @@
 """A synthetic Responses endpoint with an in-process transport, clock and ledger."""
 
-from itertools import count
 import json
+from itertools import count
+
 import pytest
 from aclarai import budget
 from aclarai.workflow import Held
@@ -157,3 +158,87 @@ def test_wire_body_uses_only_vetted_fields(tmp_path, monkeypatch):
     path.write_text("synthetic")
     path.chmod(0o600)
     assert budget._request("test", path) == response()
+
+
+def test_bulk_requires_canary_and_resume_keeps_one_shared_ceiling(
+    tmp_path, monkeypatch
+):
+    from types import SimpleNamespace
+
+    from aclarai.profile import Profile
+    from aclarai_contracts import to_dict
+
+    scope = Scope("hindsight", "synthetic-review", ("synthetic",))
+    inv = Inventory(
+        scope,
+        tuple(
+            Evidence(
+                Ref(scope, source, source, "v1"),
+                "The committee decided to use fewer parts to reduce mass.",
+                tags=scope.tags,
+            )
+            for source in ("source-a", "source-b")
+        ),
+    )
+    reader = SimpleNamespace(inventory=lambda: inv)
+    profile = Profile(scope, tmp_path / "scratch", tmp_path / "state", {})
+    plan = tmp_path / "estimate.json"
+    plan.write_text(json.dumps(budget.SAMPLE))
+    manifest = budget.estimate(profile, reader, plan)
+    assert manifest["eligible_calls"] == 2 and len(manifest["canary"]) == 1
+    calls = []
+
+    def dispatch(text):
+        calls.append(text)
+        status, result = response()
+        result["output"][0]["content"][0]["text"] = json.dumps(
+            {
+                "interpretation": "The recorded decision concerns component count.",
+                "test": "Compare measured mass under both configurations.",
+                "uncertainty": "The record contains no final measurement.",
+                "evidence": [0],
+            }
+        )
+        return status, result
+
+    now = count(0, 60)
+    invoke = budget.Ledger.invoke
+    monkeypatch.setattr(
+        budget.Ledger, "invoke", lambda self, *a: invoke(self, *a, clock=now.__next__)
+    )
+
+    def execute(stage, approved):
+        approval = {
+            "manifest": manifest["digest"],
+            "scope": to_dict(scope),
+            "fields": budget.FIELDS,
+            "model": budget.MODEL,
+            "ceiling_usd": "1.00",
+            "screened": True,
+            "stage": approved,
+        }
+        return budget.run_approved(
+            profile,
+            reader,
+            budget.SAMPLE,
+            approval,
+            tmp_path / "unused",
+            stage,
+            transport=dispatch,
+        )
+
+    with pytest.raises(Held):
+        execute("bulk", "canary")
+    with pytest.raises(Held):
+        execute("bulk", "bulk")
+    assert not calls
+    receipt = execute("canary", "canary")
+    assert receipt["completed"] == 1 and len(calls) == 1
+    assert execute("canary", "canary") == receipt
+    full = execute("bulk", "bulk")
+    assert (
+        full["completed"] == 2
+        and full["accounted_nanodollars"] == 2 * receipt["accounted_nanodollars"]
+    )
+    assert execute("bulk", "bulk") == full and len(calls) == 2
+    assert len(list(profile.state.glob("*.draft.json"))) == 2

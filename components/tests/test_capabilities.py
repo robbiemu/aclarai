@@ -1,7 +1,7 @@
 import pytest
-from aclarai_contracts import Scope
-from aclarai.raw import import_source
 from aclarai.profile import component
+from aclarai.raw import import_source
+from aclarai_contracts import Scope
 
 
 def test_laziness(monkeypatch):

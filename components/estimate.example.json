@@ -1,0 +1,6 @@
+{
+  "model": "gpt-5-mini",
+  "ceiling_usd": "1.00",
+  "max_requests_per_minute": 6,
+  "required_tag": "synthetic"
+}

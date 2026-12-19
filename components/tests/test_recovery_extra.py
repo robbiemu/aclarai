@@ -359,6 +359,28 @@ def test_stock_going_stale_during_resolution_cannot_replace_good_bytes(tmp_path)
         assert contents(restarted) == old
 
 
+def test_refresh_omitting_one_withdrawn_citation_is_held(tmp_path):
+    reader = Reader(MONITOR, TRIAL)
+    original = replace(
+        STOCK,
+        body=STOCK.body + " " + TRIAL.text,
+        citations=(MONITOR.ref, TRIAL.ref),
+    )
+    reader.current = replace(reader.current, pages=(original,))
+    with Workspace(profile(tmp_path, {"gate": GATE})) as ws:
+        assert ws.cycle(reader, 5)["phase"] == "settled"
+        before = snapshot(ws)
+        # The surviving citation resolves, so checking the new Page alone
+        # would silently discard the dependency that was retracted.
+        shorter = replace(
+            original, body=TRIAL.text, citations=(TRIAL.ref,), revision="r2"
+        )
+        reader.current = Inventory(SCOPE, (TRIAL,), pages=(shorter,))
+        assert "page/" + STOCK.id in ws.cycle(reader, 5)["holds"]
+        assert snapshot(ws) == before
+        assert not ws.review()
+
+
 def test_stock_refresh_cannot_silently_redirect_an_approved_link(tmp_path):
     reader = Reader(MONITOR, TRIAL)
     reader.current = replace(reader.current, pages=(STOCK,))
