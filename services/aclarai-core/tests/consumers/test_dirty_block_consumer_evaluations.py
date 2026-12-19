@@ -200,12 +200,12 @@ class TestDirtyBlockConsumerEvaluationMethods:
 
         assert claims == expected_claims
         expected_query = """
-        MATCH (claim:Claim)-[r:ORIGINATES_FROM]->(block:Block {id: $source_block_id})
+        MATCH (claim:Claim)-[r:ORIGINATES_FROM|REFERENCES]->(block:Block {id: $source_block_id})
         WHERE r.entailed_score IS NULL OR claim.needs_reprocessing = true
-        RETURN claim.id AS id, claim.text AS text
+        RETURN DISTINCT claim.id AS id, claim.text AS text
         """.strip()
         mock_graph_manager_fixture.execute_query.assert_called_once_with(
-            expected_query, parameters={"source_block_id": source_block_id}
+            expected_query, {"source_block_id": source_block_id}
         )
 
     def test_get_claims_none_found(self, consumer_instance, mock_graph_manager_fixture):

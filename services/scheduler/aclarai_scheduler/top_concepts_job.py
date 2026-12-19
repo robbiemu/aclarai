@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import List, Optional, Tuple, TypedDict
 
+from aclarai_neo4j.legacy import queries as graph_ops
 from aclarai_shared import load_config
 from aclarai_shared.config import TopConceptsJobConfig, aclaraiConfig
 from aclarai_shared.graph.neo4j_manager import Neo4jGraphManager
@@ -70,37 +71,15 @@ class TopConceptsJob:
             True if projection was successful, False otherwise
         """
         # First, drop existing graph if it exists
-        drop_graph_query = """
-        CALL gds.graph.exists('concept_graph')
-        YIELD exists
-        WITH exists
-        WHERE exists
-        CALL gds.graph.drop('concept_graph')
-        YIELD graphName
-        RETURN graphName
-        """
 
         # Project the graph with concept nodes and their relationships
-        project_query = """
-        CALL gds.graph.project(
-            'concept_graph',
-            'Concept',
-            {
-                SUPPORTS_CONCEPT: {orientation: 'REVERSE'},
-                MENTIONS_CONCEPT: {orientation: 'REVERSE'},
-                RELATED_TO: {orientation: 'UNDIRECTED'}
-            }
-        )
-        YIELD graphName, nodeCount, relationshipCount
-        RETURN graphName, nodeCount, relationshipCount
-        """
 
         try:
             # Drop existing graph if it exists
-            self.neo4j_manager.execute_query(drop_graph_query)
+            graph_ops.drop_existing_projection(self.neo4j_manager)
 
             # Project new graph
-            result = self.neo4j_manager.execute_query(project_query)
+            result = graph_ops.project_concepts(self.neo4j_manager)
 
             if result:
                 record = result[0]
@@ -144,18 +123,9 @@ class TopConceptsJob:
         Returns:
             True if PageRank execution was successful, False otherwise
         """
-        pagerank_query = """
-        CALL gds.pageRank.write('concept_graph', {
-            writeProperty: 'pagerank_score',
-            maxIterations: 20,
-            dampingFactor: 0.85
-        })
-        YIELD nodePropertiesWritten, ranIterations
-        RETURN nodePropertiesWritten, ranIterations
-        """
 
         try:
-            result = self.neo4j_manager.execute_query(pagerank_query)
+            result = graph_ops.write_pagerank(self.neo4j_manager)
 
             if result:
                 record = result[0]
@@ -201,24 +171,12 @@ class TopConceptsJob:
         # Determine limit based on configuration
         if self.job_config.count is not None:
             limit = self.job_config.count
-            limit_query = """
-            MATCH (c:Concept)
-            WHERE c.pagerank_score IS NOT NULL
-            RETURN c.name as name, c.pagerank_score as score
-            ORDER BY c.pagerank_score DESC, c.name ASC
-            LIMIT $limit
-            """
             query_params = {"limit": limit}
         elif self.job_config.percent is not None:
             # First get total count, then calculate limit
-            count_query = """
-            MATCH (c:Concept)
-            WHERE c.pagerank_score IS NOT NULL
-            RETURN count(c) as total_count
-            """
 
             try:
-                count_result = self.neo4j_manager.execute_query(count_query)
+                count_result = graph_ops.count_ranked(self.neo4j_manager)
                 if count_result and count_result[0]["total_count"] > 0:
                     total_count = count_result[0]["total_count"]
                     limit = max(1, int(total_count * self.job_config.percent / 100))
@@ -243,28 +201,14 @@ class TopConceptsJob:
                 )
                 return []
 
-            limit_query = """
-            MATCH (c:Concept)
-            WHERE c.pagerank_score IS NOT NULL
-            RETURN c.name as name, c.pagerank_score as score
-            ORDER BY c.pagerank_score DESC, c.name ASC
-            LIMIT $limit
-            """
             query_params = {"limit": limit}
         else:
             # Default to 25 if neither count nor percent is specified
             limit = 25
-            limit_query = """
-            MATCH (c:Concept)
-            WHERE c.pagerank_score IS NOT NULL
-            RETURN c.name as name, c.pagerank_score as score
-            ORDER BY c.pagerank_score DESC, c.name ASC
-            LIMIT $limit
-            """
             query_params = {"limit": limit}
 
         try:
-            result = self.neo4j_manager.execute_query(limit_query, query_params)
+            result = graph_ops.top_concepts(self.neo4j_manager, query_params)
 
             if result:
                 concepts = [(record["name"], record["score"]) for record in result]
@@ -488,10 +432,7 @@ class TopConceptsJob:
         finally:
             # 1. Clean up the temporary property written to the persistent graph
             try:
-                cleanup_prop_query = "MATCH (c:Concept) WHERE c.pagerank_score IS NOT NULL REMOVE c.pagerank_score"
-                self.neo4j_manager.execute_query(
-                    cleanup_prop_query, allow_dangerous_operations=True
-                )
+                graph_ops.remove_pagerank(self.neo4j_manager)
                 logger.info(
                     "top_concepts_job.run_job: Cleaned up pagerank_score property from nodes."
                 )
@@ -507,8 +448,7 @@ class TopConceptsJob:
 
             # 2. Clean up the GDS in-memory graph projection
             try:
-                cleanup_graph_query = "CALL gds.graph.drop('concept_graph') YIELD graphName RETURN graphName"
-                self.neo4j_manager.execute_query(cleanup_graph_query)
+                graph_ops.drop_projection(self.neo4j_manager)
                 logger.info(
                     "top_concepts_job.run_job: Cleaned up GDS projected graph 'concept_graph'."
                 )

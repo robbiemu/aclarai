@@ -12,6 +12,7 @@ import re
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Union, cast
 
+from aclarai_neo4j.legacy import queries as graph_ops
 from llama_index.core.agent.workflow import FunctionAgent
 from llama_index.core.tools import BaseTool
 from llama_index.llms.openai import OpenAI
@@ -210,15 +211,7 @@ class ConceptSummaryAgent:
             List of concept dictionaries with id, text, and metadata
         """
         try:
-            query = """
-            MATCH (c:Concept)
-            RETURN c.id as id, c.text as text,
-                   c.aclarai_id as aclarai_id,
-                   c.version as version, c.timestamp as timestamp
-            ORDER BY c.timestamp DESC
-            """
-
-            result = self.neo4j_manager.execute_query(query)
+            result = graph_ops.get_canonical_concepts(self.neo4j_manager)
             concepts = []
 
             for record in result:

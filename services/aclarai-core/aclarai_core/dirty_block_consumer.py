@@ -9,10 +9,10 @@ import logging
 import os
 import threading
 from dataclasses import asdict, is_dataclass
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from aclarai_neo4j.legacy import queries as graph_ops
 from aclarai_shared import load_config
 from aclarai_shared.config import aclaraiConfig
 from aclarai_shared.graph.neo4j_manager import Neo4jGraphManager
@@ -613,81 +613,22 @@ class DirtyBlockConsumer:
             return False
 
     def _get_block_from_graph(self, aclarai_id: str) -> Optional[Dict[str, Any]]:
-        cypher_query = """
-        MATCH (b:Block {id: $aclarai_id})
-        RETURN b.id as id, b.text as text, b.hash as hash,
-               b.version as version, b.last_updated as last_updated,
-               b.needs_reprocessing as needs_reprocessing
-        """
-
-        def _execute() -> Optional[Dict[str, Any]]:
-            with self.graph_manager.session() as session:
-                result = session.run(cypher_query, aclarai_id=aclarai_id)
-                record = result.single()
-                return dict(record) if record else None
-
-        return self.graph_manager._retry_with_backoff(_execute)
+        return graph_ops.get_block_from_graph(self.graph_manager, aclarai_id)
 
     def _create_block_in_graph(self, block: Dict[str, Any], file_path: Path):
-        current_time = datetime.now(timezone.utc).isoformat()
-        cypher_query = """
-        MERGE (b:Block {id: $aclarai_id})
-        ON CREATE SET
-            b.text = $text, b.hash = $hash, b.version = $version,
-            b.last_updated = datetime($last_updated),
-            b.needs_reprocessing = true, b.source_file = $source_file
-        """
-        params = {
-            "aclarai_id": block["aclarai_id"],
-            "text": block["semantic_text"],
-            "hash": block["content_hash"],
-            "version": block["version"],
-            "last_updated": current_time,
-            "source_file": str(file_path),
-        }
-
-        def _execute():
-            with self.graph_manager.session() as session:
-                session.run(cypher_query, **params)
-
-        self.graph_manager._retry_with_backoff(_execute)
+        return graph_ops.create_block_in_graph(self.graph_manager, block, file_path)
 
     def _update_block_in_graph(
         self, block: Dict[str, Any], existing_block: Dict[str, Any], file_path: Path
     ):
-        current_time = datetime.now(timezone.utc).isoformat()
-        current_graph_version = existing_block.get("version", 1)
-        new_version = current_graph_version + 1
-        cypher_query = """
-        MATCH (b:Block {id: $aclarai_id})
-        SET b.text = $text, b.hash = $hash, b.version = $version,
-            b.last_updated = datetime($last_updated),
-            b.needs_reprocessing = true, b.source_file = $source_file
-        """
-        params = {
-            "aclarai_id": block["aclarai_id"],
-            "text": block["semantic_text"],
-            "hash": block["content_hash"],
-            "version": new_version,
-            "last_updated": current_time,
-            "source_file": str(file_path),
-        }
-
-        def _execute():
-            with self.graph_manager.session() as session:
-                session.run(cypher_query, **params)
-
-        self.graph_manager._retry_with_backoff(_execute)
+        return graph_ops.update_block_in_graph(
+            self.graph_manager, block, existing_block.get("version", 1) + 1, file_path
+        )
 
     def _get_claims_for_evaluation(self, source_block_id: str) -> List[Dict[str, Any]]:
-        query = """
-        MATCH (claim:Claim)-[r:ORIGINATES_FROM]->(block:Block {id: $source_block_id})
-        WHERE r.entailed_score IS NULL OR claim.needs_reprocessing = true
-        RETURN claim.id AS id, claim.text AS text
-        """.strip()
         params = {"source_block_id": source_block_id}
         try:
-            results = self.graph_manager.execute_query(query, parameters=params)
+            results = graph_ops.claims_for_evaluation(self.graph_manager, params)
             logger.info(
                 f"Found {len(results)} claims from block {source_block_id} for entailment evaluation."
             )

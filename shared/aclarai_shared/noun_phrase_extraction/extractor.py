@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
 import spacy
+from aclarai_neo4j.legacy import queries as graph_ops
 
 from ..config import aclaraiConfig, load_config
 from ..embedding import EmbeddingGenerator
@@ -181,11 +182,7 @@ class NounPhraseExtractor:
     def _fetch_claim_nodes(self) -> List[Dict[str, Any]]:
         """Fetch all (:Claim) nodes from Neo4j."""
         try:
-            query = """
-            MATCH (c:Claim)
-            RETURN c.id as id, c.text as text, 'claim' as node_type
-            """
-            result = self.neo4j_manager.execute_query(query)
+            result = graph_ops.fetch_claim_nodes(self.neo4j_manager)
             claims = []
             for record in result:
                 claims.append(
@@ -218,11 +215,7 @@ class NounPhraseExtractor:
     def _fetch_summary_nodes(self) -> List[Dict[str, Any]]:
         """Fetch all (:Summary) nodes from Neo4j."""
         try:
-            query = """
-            MATCH (s:Summary)
-            RETURN s.id as id, s.text as text, 'summary' as node_type
-            """
-            result = self.neo4j_manager.execute_query(query)
+            result = graph_ops.fetch_summary_nodes(self.neo4j_manager)
             summaries = []
             for record in result:
                 summaries.append(

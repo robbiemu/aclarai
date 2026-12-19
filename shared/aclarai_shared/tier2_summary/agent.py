@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, Union
 
+from aclarai_neo4j.legacy import queries as graph_ops
 from llama_index.core.base.llms.types import CompletionResponse
 from llama_index.core.llms import LLM
 from llama_index.llms.openai import OpenAI
@@ -293,18 +294,7 @@ class Tier2SummaryAgent:
         try:
             # Get claims with all evaluation scores present
             # The filtering will be done in Python using the threshold logic
-            query = """
-            MATCH (c:Claim)-[:REFERENCES]->(b:Block)
-            WHERE c.entailed_score IS NOT NULL
-              AND c.coverage_score IS NOT NULL
-              AND c.decontextualization_score IS NOT NULL
-            RETURN c.id as id, c.text as text, c.entailed_score as entailed_score,
-                   c.coverage_score as coverage_score, c.decontextualization_score as decontextualization_score,
-                   c.version as version, c.timestamp as timestamp,
-                   b.aclarai_id as source_block_id, b.text as source_block_text
-            ORDER BY c.timestamp DESC
-            """
-            result = self.neo4j_manager.execute_query(query)
+            result = graph_ops.scored_claims(self.neo4j_manager)
             all_claims = []
             for record in result:
                 all_claims.append(
@@ -483,16 +473,8 @@ class Tier2SummaryAgent:
         assert self.neo4j_manager is not None, "Neo4j manager is not initialized"
         try:
             # Get Claims that reference these blocks
-            claims_query = """
-            MATCH (c:Claim)-[:REFERENCES]->(b:Block)
-            WHERE b.aclarai_id IN $block_ids
-            RETURN c.id as id, c.text as text, c.entailed_score as entailed_score,
-                   c.coverage_score as coverage_score, c.decontextualization_score as decontextualization_score,
-                   c.version as version, c.timestamp as timestamp,
-                   b.aclarai_id as source_block_id
-            """
-            claims_result = self.neo4j_manager.execute_query(
-                claims_query, parameters={"block_ids": block_ids}
+            claims_result = graph_ops.claims_for_blocks(
+                self.neo4j_manager, {"block_ids": block_ids}
             )
             claims = []
             for record in claims_result:
@@ -512,15 +494,8 @@ class Tier2SummaryAgent:
                     }
                 )
             # Get Sentences that reference these blocks
-            sentences_query = """
-            MATCH (s:Sentence)-[:REFERENCES]->(b:Block)
-            WHERE b.aclarai_id IN $block_ids
-            RETURN s.id as id, s.text as text, s.ambiguous as ambiguous,
-                   s.verifiable as verifiable, s.version as version, s.timestamp as timestamp,
-                   b.aclarai_id as source_block_id
-            """
-            sentences_result = self.neo4j_manager.execute_query(
-                sentences_query, parameters={"block_ids": block_ids}
+            sentences_result = graph_ops.sentences_for_blocks(
+                self.neo4j_manager, {"block_ids": block_ids}
             )
             sentences = []
             for record in sentences_result:

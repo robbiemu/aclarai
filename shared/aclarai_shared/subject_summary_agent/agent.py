@@ -10,6 +10,7 @@ import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional, cast
 
+from aclarai_neo4j.legacy import queries as graph_ops
 from llama_index.core.tools import BaseTool
 from llama_index.llms.openai import OpenAI
 
@@ -252,19 +253,9 @@ class SubjectSummaryAgent:
 
         try:
             # Query for claims that support/mention multiple concepts in the cluster
-            query = """
-            MATCH (c:Concept)-[r:SUPPORTS_CONCEPT|MENTIONS_CONCEPT]-(claim:Claim)
-            WHERE c.name IN $concept_names
-            WITH claim, collect(DISTINCT c.name) AS related_concepts
-            WHERE size(related_concepts) > 1
-            RETURN claim.text as text, claim.aclarai_id as aclarai_id,
-                   related_concepts
-            ORDER BY size(related_concepts) DESC
-            LIMIT 10
-            """
 
-            result = self.neo4j_manager.execute_query(
-                query, parameters={"concept_names": concept_names}, read_only=True
+            result = graph_ops.retrieve_shared_claims(
+                self.neo4j_manager, {"concept_names": concept_names}
             )
             claims = []
 
@@ -317,19 +308,9 @@ class SubjectSummaryAgent:
 
         try:
             # Query for summaries that mention multiple concepts in the cluster
-            query = """
-            MATCH (c:Concept)-[r:MENTIONED_IN]-(summary:Summary)
-            WHERE c.name IN $concept_names
-            WITH summary, collect(DISTINCT c.name) AS related_concepts
-            WHERE size(related_concepts) > 1
-            RETURN summary.text as text, summary.aclarai_id as aclarai_id,
-                   related_concepts
-            ORDER BY size(related_concepts) DESC
-            LIMIT 5
-            """
 
-            result = self.neo4j_manager.execute_query(
-                query, parameters={"concept_names": concept_names}, read_only=True
+            result = graph_ops.retrieve_common_summaries(
+                self.neo4j_manager, {"concept_names": concept_names}
             )
             summaries = []
 

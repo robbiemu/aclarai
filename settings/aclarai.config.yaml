@@ -1,6 +1,6 @@
 tools:
   neo4j:
-    enabled: true
+    enabled: false
     retry_attempts: 3
     timeout_seconds: 30
   vector_search:
@@ -27,16 +27,10 @@ tools:
             contexts.
 
             '
+    coverage_agent:
+    - name: EvidenceTools
     entailment_agent:
-    - name: Neo4jQueryTool
-      params: {}
-      metadata:
-        name: neo4j_query_tool
-        description: 'Executes Cypher queries on the knowledge graph. Use this to
-          retrieve contextual information, such as surrounding conversation blocks
-          or related concepts, to better assess entailment.
-
-          '
+    - name: EvidenceTools
     - name: VectorSearchTool
       params:
         collection: utterances

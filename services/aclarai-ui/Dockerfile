@@ -22,9 +22,14 @@ RUN pip install uv
 # pyproject.toml and all shared/service code available to the installer.
 # (Make sure you have a .dockerignore file at the root to exclude .git, etc.)
 COPY . .
+# Named sibling contexts from Compose. Only package inputs enter this image.
+COPY --from=aclarai-contracts pyproject.toml /aclarai-contracts/
+COPY --from=aclarai-contracts src /aclarai-contracts/src
+COPY --from=aclarai-neo4j pyproject.toml /aclarai-neo4j/
+COPY --from=aclarai-neo4j src /aclarai-neo4j/src
 
 # Install all workspace dependencies using the root pyproject.toml, and the UI-specific dependencies from its own pyproject.toml
-RUN uv pip install --system -e ./services/aclarai-ui
+RUN uv pip install --system /aclarai-contracts /aclarai-neo4j -e ./shared -e ./services/aclarai-ui
 
 # Create a non-root user for security
 RUN useradd -m -u 1000 aclarai && chown -R aclarai:aclarai /app

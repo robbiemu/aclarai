@@ -10,6 +10,7 @@ import time
 from typing import Dict, List, Optional, Set, Tuple, TypedDict
 
 import numpy as np
+from aclarai_neo4j.legacy import queries as graph_ops
 from aclarai_shared import load_config
 from aclarai_shared.config import ConceptClusteringJobConfig, aclaraiConfig
 from aclarai_shared.embedding.storage import aclaraiVectorStore
@@ -104,14 +105,9 @@ class ConceptClusteringJob:
         Returns:
             List of tuples containing (concept_id, concept_name)
         """
-        query = """
-        MATCH (c:Concept)
-        RETURN c.text as name
-        ORDER BY c.text
-        """
 
         try:
-            result = self.neo4j_manager.execute_query(query)
+            result = graph_ops.concept_data(self.neo4j_manager)
 
             if result:
                 concepts = [(record["name"], record["name"]) for record in result]

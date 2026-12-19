@@ -21,3 +21,9 @@ htmlcov/
 dist/
 build/
 *.egg-info/
+
+# Local runtime inputs are mounted separately
+**/.env
+**/.env.*
+vault/
+settings/

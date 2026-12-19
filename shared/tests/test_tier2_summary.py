@@ -344,7 +344,7 @@ class TestTier2SummaryAgent:
         # Verify Neo4j query was called with new structure
         mock_neo4j_manager.execute_query.assert_called_once()
         call_args = mock_neo4j_manager.execute_query.call_args[0]
-        assert "MATCH (c:Claim)-[:REFERENCES]->(b:Block)" in call_args[0]
+        assert "MATCH (c:Claim)-[:ORIGINATES_FROM|REFERENCES]->(b:Block)" in call_args[0]
         # New query should not have hardcoded thresholds
         assert "entailed_score > 0.7" not in call_args[0]
         assert "coverage_score > 0.7" not in call_args[0]

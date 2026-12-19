@@ -21,9 +21,14 @@ RUN pip install uv
 # Copy the entire project context into the image.
 # This makes the root pyproject.toml and all shared/service code available.
 COPY . .
+# Named sibling contexts from Compose. Only package inputs enter this image.
+COPY --from=aclarai-contracts pyproject.toml /aclarai-contracts/
+COPY --from=aclarai-contracts src /aclarai-contracts/src
+COPY --from=aclarai-neo4j pyproject.toml /aclarai-neo4j/
+COPY --from=aclarai-neo4j src /aclarai-neo4j/src
 
 # Install the specific dependencies from this subproject's pyproject.toml
-RUN uv pip install --system -e ./services/aclarai-core
+RUN uv pip install --system /aclarai-contracts /aclarai-neo4j -e ./shared -e ./services/aclarai-core
 
 
 # Install default prompt templates to /settings/prompts (make them available for user customization)

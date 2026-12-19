@@ -15,6 +15,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import List, Optional, Tuple, TypedDict
 
+from aclarai_neo4j.legacy import queries as graph_ops
 from aclarai_shared import load_config
 from aclarai_shared.config import TrendingTopicsJobConfig, aclaraiConfig
 from aclarai_shared.graph.neo4j_manager import Neo4jGraphManager
@@ -94,29 +95,6 @@ class TrendingTopicsJob:
         comparison_window_start_str = comparison_window_start.isoformat()
 
         # Query to get mention counts for current and comparison windows
-        query = """
-        MATCH (c:Concept)
-        OPTIONAL MATCH (c)<-[r_current:SUPPORTS_CONCEPT|MENTIONS_CONCEPT]-(claim_current:Claim)
-        WHERE r_current.classified_at >= $window_start AND r_current.classified_at <= $current_time
-        OPTIONAL MATCH (c)<-[r_prev:SUPPORTS_CONCEPT|MENTIONS_CONCEPT]-(claim_prev:Claim)
-        WHERE r_prev.classified_at >= $comparison_window_start AND r_prev.classified_at < $window_start
-
-        WITH c,
-             count(DISTINCT r_current) as current_mentions,
-             count(DISTINCT r_prev) as previous_mentions
-
-        WHERE current_mentions >= $min_mentions OR previous_mentions >= $min_mentions
-
-        WITH c, current_mentions, previous_mentions,
-             CASE
-                WHEN previous_mentions = 0 AND current_mentions > 0 THEN 1000.0  // New concept, high growth
-                WHEN previous_mentions > 0 THEN toFloat(current_mentions - previous_mentions) / previous_mentions
-                ELSE 0.0
-             END as growth_rate
-
-        RETURN c.name as concept_name, current_mentions, previous_mentions, growth_rate
-        ORDER BY growth_rate DESC, current_mentions DESC
-        """
 
         params = {
             "current_time": current_time_str,
@@ -126,7 +104,7 @@ class TrendingTopicsJob:
         }
 
         try:
-            result = self.neo4j_manager.execute_query(query, params)
+            result = graph_ops.concept_mention_deltas(self.neo4j_manager, params)
 
             if result:
                 concept_deltas = [

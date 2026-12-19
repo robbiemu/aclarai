@@ -3,10 +3,12 @@
 import logging
 from typing import Any, Callable, Dict, List, Optional
 
+from aclarai_contracts import Knowledge
 from llama_index.core.tools import BaseTool, ToolMetadata
 
 from aclarai_shared.graph.neo4j_manager import Neo4jGraphManager
 
+from .evidence import evidence_tools
 from .implementations.claim_search_tool import ClaimSearchTool
 from .implementations.neo4j_tool import Neo4jQueryTool
 from .implementations.vector_search_tool import VectorSearchTool
@@ -29,11 +31,13 @@ class ToolFactory:
         config: Dict[str, Any],
         vector_store_manager: VectorStoreManager,
         neo4j_manager: Optional[Neo4jGraphManager] = None,
+        knowledge: Knowledge | None = None,
     ) -> None:
         """Initialize the tool factory."""
         self._config = config.get("tools", {})
         self.vector_store_manager = vector_store_manager
         self.neo4j_manager = neo4j_manager
+        self.knowledge = knowledge
         # Instance-level cache to store initialized tools for each agent
         self._agent_tool_cache: Dict[str, List[BaseTool | Callable[..., Any]]] = {}
 
@@ -64,6 +68,10 @@ class ToolFactory:
             params = tool_config.get("params", {})
 
             tool: Optional[BaseTool] = None
+            if tool_type == "EvidenceTools":
+                if self.knowledge is not None:
+                    tools.extend(evidence_tools(self.knowledge))
+                continue
             if tool_type == "VectorSearchTool":
                 tool = self._initialize_vector_search_tool(params)
             elif tool_type == "Neo4jQueryTool":
@@ -108,7 +116,7 @@ class ToolFactory:
         self, config: Dict[str, Any]
     ) -> Optional[Neo4jQueryTool]:
         """Initialize the Neo4j query tool from its configuration section."""
-        if not config.get("enabled", True):
+        if not config.get("enabled", False):
             return None
         try:
             tool = Neo4jQueryTool.from_config(config)

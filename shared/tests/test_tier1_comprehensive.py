@@ -124,7 +124,7 @@ def test_filename_generation():
         output_filename = output_files[0].name
         print(f"Generated filename: {output_filename}")
         # Should start with date
-        assert output_filename.startswith("2025-")
+        assert re.match(r"^\d{4}-\d{2}-\d{2}_", output_filename)
         # Should contain source name (with special chars converted to underscores)
         assert "chat_export__2024-06-09_" in output_filename
         # Should end with .md

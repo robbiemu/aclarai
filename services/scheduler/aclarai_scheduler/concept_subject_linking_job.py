@@ -12,6 +12,7 @@ import time
 from pathlib import Path
 from typing import Dict, List, Optional, TypedDict
 
+from aclarai_neo4j.legacy import queries as graph_ops
 from aclarai_shared import load_config
 from aclarai_shared.config import ConceptSubjectLinkingJobConfig, aclaraiConfig
 from aclarai_shared.graph.neo4j_manager import Neo4jGraphManager
@@ -123,12 +124,9 @@ class ConceptSubjectLinkingJob:
         """
         try:
             # Query Neo4j for subject with this cluster_id
-            query = """
-            MATCH (s:Subject {cluster_id: $cluster_id})
-            RETURN s.name as name
-            LIMIT 1
-            """
-            result = self.neo4j_manager.execute_query(query, {"cluster_id": cluster_id})
+            result = graph_ops.subject_by_cluster(
+                self.neo4j_manager, {"cluster_id": cluster_id}
+            )
 
             if result and len(result) > 0:
                 subject_name: str = result[0]["name"]
@@ -410,15 +408,9 @@ class ConceptSubjectLinkingJob:
             True if edge was created, False otherwise
         """
         try:
-            query = """
-            MATCH (c:Concept {name: $concept_name})
-            MATCH (s:Subject {name: $subject_name})
-            MERGE (c)-[:PART_OF]->(s)
-            RETURN c, s
-            """
-
-            result = self.neo4j_manager.execute_query(
-                query, {"concept_name": concept_name, "subject_name": subject_name}
+            result = graph_ops.link_concept_subject(
+                self.neo4j_manager,
+                {"concept_name": concept_name, "subject_name": subject_name},
             )
 
             if result:

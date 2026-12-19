@@ -9,6 +9,7 @@ import logging
 import time
 from typing import List, Optional, TypedDict
 
+from aclarai_neo4j.legacy import queries as graph_ops
 from aclarai_shared.concept_summary_agent import ConceptSummaryAgent
 from aclarai_shared.config import aclaraiConfig
 from aclarai_shared.graph.neo4j_manager import Neo4jGraphManager
@@ -158,63 +159,10 @@ class ConceptSummaryRefreshJob:
         return job_stats
 
     def _get_canonical_concepts(self) -> List[str]:
-        """
-        Query all canonical concepts from the knowledge graph.
-
-        Returns:
-            List[str]: List of canonical concept names
-        """
-        query = """
-        MATCH (c:Concept {is_canonical: true})
-        RETURN c.name as name
-        ORDER BY c.name
-        """
-
-        try:
-            with self.neo4j_manager.driver.session() as session:
-                result = session.run(query)
-                concepts = [record["name"] for record in result]
-                return concepts
-        except Exception as e:
-            self.logger.error(
-                "concept_summary_refresh._get_canonical_concepts: Failed to query canonical concepts",
-                extra={
-                    "service": "aclarai-scheduler",
-                    "filename.function_name": "concept_summary_refresh._get_canonical_concepts",
-                    "error": str(e),
-                },
-            )
-            return []
+        return graph_ops.canonical_names(self.neo4j_manager)
 
     def _get_concept_details(self, concept_name: str) -> Optional[dict]:
-        """
-        Query concept details from the knowledge graph.
-
-        Returns:
-            dict: Concept details
-        """
-        query = """
-        MATCH (c:Concept {name: $concept_name})
-        RETURN c.id as id, c.name as text, c.aclarai_id as aclarai_id, c.version as version
-        LIMIT 1
-        """
-
-        try:
-            with self.neo4j_manager.driver.session() as session:
-                result = session.run(query, concept_name=concept_name)
-                record = result.single()
-                return dict(record) if record else None
-        except Exception as e:
-            self.logger.error(
-                f"concept_summary_refresh._get_concept_details: Failed to query concept details for '{concept_name}'",
-                extra={
-                    "service": "aclarai-scheduler",
-                    "filename.function_name": "concept_summary_refresh._get_concept_details",
-                    "concept_name": concept_name,
-                    "error": str(e),
-                },
-            )
-            return None
+        return graph_ops.get_concept_details(self.neo4j_manager, concept_name)
 
     def _process_concept(self, concept_name: str) -> tuple[bool, bool]:
         """
@@ -293,35 +241,4 @@ class ConceptSummaryRefreshJob:
             raise
 
     def _concept_has_claims(self, concept_name: str) -> bool:
-        """
-        Check if a concept has any supporting claims.
-
-        Args:
-            concept_name: Name of the concept to check
-
-        Returns:
-            bool: True if the concept has claims, False otherwise
-        """
-        query = """
-        MATCH (c:Concept {name: $concept_name, is_canonical: true})
-        MATCH (c)-[:SUPPORTS_CONCEPT|MENTIONS_CONCEPT]-(claim:Claim)
-        RETURN count(claim) > 0 as has_claims
-        """
-
-        try:
-            with self.neo4j_manager.driver.session() as session:
-                result = session.run(query, concept_name=concept_name)
-                record = result.single()
-                return record["has_claims"] if record else False
-        except Exception as e:
-            self.logger.error(
-                f"concept_summary_refresh._concept_has_claims: Failed to check claims for concept '{concept_name}'",
-                extra={
-                    "service": "aclarai-scheduler",
-                    "filename.function_name": "concept_summary_refresh._concept_has_claims",
-                    "concept_name": concept_name,
-                    "error": str(e),
-                },
-            )
-            # If we can't check, assume it has claims to be safe
-            return True
+        return graph_ops.concept_has_claims(self.neo4j_manager, concept_name)

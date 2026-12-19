@@ -22,9 +22,14 @@ RUN pip install uv
 # Copy the entire project context into the image.
 # This makes the root pyproject.toml and all shared/service code available.
 COPY . .
+# Named sibling contexts from Compose. Only package inputs enter this image.
+COPY --from=aclarai-contracts pyproject.toml /aclarai-contracts/
+COPY --from=aclarai-contracts src /aclarai-contracts/src
+COPY --from=aclarai-neo4j pyproject.toml /aclarai-neo4j/
+COPY --from=aclarai-neo4j src /aclarai-neo4j/src
 
 # Install the scheduler-specific dependencies from its own pyproject.toml
-RUN uv pip install --system -e ./services/scheduler
+RUN uv pip install --system /aclarai-contracts /aclarai-neo4j -e ./shared -e ./services/scheduler
 
 # Create a non-root user for security
 RUN useradd -m -u 1000 aclarai && chown -R aclarai:aclarai /app
