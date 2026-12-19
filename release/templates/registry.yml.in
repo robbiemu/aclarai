@@ -1,0 +1,31 @@
+# Isolated upload jobs never check out or execute release sources.
+  @@DESTINATION@@:
+    name: Publish ${{ inputs.package }} to @@DESTINATION@@
+    needs: approve-inputs
+    if: inputs.destination == '@@DESTINATION@@'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: @@DESTINATION@@
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@@DOWNLOAD@@
+        with:
+          name: candidate
+          path: payload
+      - name: Select only the reviewed wheel and source archive
+        env:
+          PACKAGE: ${{ inputs.package }}
+        run: |
+          set -euo pipefail
+          mkdir dist
+          case "$PACKAGE" in
+@@SELECT@@
+            *) exit 1 ;;
+          esac
+      - uses: pypa/gh-action-pypi-publish@@PUBLISH@@
+        with:
+          packages-dir: dist/
+          attestations: true
+          skip-existing: false
+          @@URL@@

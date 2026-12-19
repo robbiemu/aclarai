@@ -1,31 +1,17 @@
 name: Copilot Environment Setup
-# This workflow is triggered manually and is used to configure the development
-# environment that GitHub Copilot uses for providing context-aware code suggestions.
-on:
-  workflow_dispatch:
-
+on: workflow_dispatch
+permissions:
+  contents: read
 jobs:
   copilot-setup-steps:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          # The python version is specified in the root pyproject.toml.
-          python-version: '3.11'
-
-      - name: Install uv package manager
-        run: pip install uv
-
-      - name: Create virtual environment
-        run: uv venv
-
-      - name: Install All Monorepo Dependencies
-        # This single command installs dependencies for the entire monorepo workspace.
-        # The `[tool.uv.workspace]` section in the root pyproject.toml tells `uv`
-        # to recognize and install dependencies from all member packages (services/* and shared/).
-        # The `.[dev]` part installs the root project's dependencies plus its optional 'dev' dependencies.
-        run: uv pip install -e ".[dev]"
+          persist-credentials: false
+      - uses: ./.github/actions/legacy
+      - name: Create the frozen service environment
+        run: |
+          uv sync --locked --all-packages --extra dev --python 3.12.15
+          uv pip check --python .venv/bin/python
