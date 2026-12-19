@@ -2,6 +2,8 @@
 
 This tutorial walks you through configuring Aclarai to work with either Docker services or external services (PostgreSQL, Neo4j, RabbitMQ) depending on your development and deployment needs.
 
+This is the legacy stack. Follow the [build and isolation prerequisites](../DOCKER_COMPOSE_USAGE.md) before starting it. The workspace client needs no Compose services. Starting the stack activates a watcher and scheduler and can write data or call configured providers.
+
 ## What You'll Learn
 
 - How to configure Aclarai for different deployment scenarios
@@ -43,6 +45,17 @@ service_discovery:
 USE_EXTERNAL_POSTGRES=false
 USE_EXTERNAL_NEO4J=false  
 USE_EXTERNAL_RABBITMQ=false
+```
+
+Use the manager from the project root with the bundled `docker-compose.yml` and a private `.env`. Set each flag once to `true` or `false`. Missing flags default to `false`. Shell values, including those set by Make targets, override the corresponding file values. Use the same selection for startup, logs and shutdown. Stop the previous selection before switching. Changing flags leaves existing containers and volumes in place.
+
+The manager uses Compose overrides with `!reset` to omit selected local services, dependencies and volumes. All four applications receive the resolved flags. Configure the external hosts and credentials in `.env` separately. When a service is explicitly external, the application keeps the configured address verbatim. Choose a name reachable from the containers. A loopback address inside a container targets that container. Plain `docker compose --profile default` passes flags to applications but still selects all seven services. Use Compose directly for custom files or profiles and review the resulting dependencies.
+
+Preview just the service names without starting containers. Avoid sharing full `config` output because it can contain credentials.
+
+```bash
+./scripts/docker-compose-manager.sh config --services
+USE_EXTERNAL_RABBITMQ=true ./scripts/docker-compose-manager.sh config --services
 ```
 
 ## Scenario 1: Full Docker Stack (Default)
@@ -91,15 +104,6 @@ make up
 make status
 ```
 
-The system will output:
-```
-🐳 Starting Docker Compose with profiles: default,postgres,neo4j,rabbitmq
-   External services:
-   - PostgreSQL: Docker
-   - Neo4j: Docker
-   - RabbitMQ: Docker
-```
-
 ### Verifying the Setup
 
 ```bash
@@ -116,7 +120,7 @@ docker compose exec neo4j cypher-shell -u neo4j -p your_neo4j_password "RETURN 1
 
 ## Scenario 2: External Services Only
 
-Connect to external services running outside Docker (e.g., managed cloud databases).
+Set the corresponding `*_HOST` in `.env` to a hostname reachable from the containers. An explicit external flag keeps that service's configured hostname, including dotted DNS names, independent of the legacy Docker host preference. Replace the placeholder names below and verify destinations before connecting.
 
 ### Configuration
 
@@ -129,20 +133,20 @@ USE_EXTERNAL_NEO4J=true
 USE_EXTERNAL_RABBITMQ=true
 
 # External PostgreSQL configuration
-POSTGRES_HOST=my-postgres-server.example.com
+POSTGRES_HOST=postgres.example.invalid
 POSTGRES_PORT=5432
 POSTGRES_USER=aclarai_user
 POSTGRES_PASSWORD=secure_password
 POSTGRES_DB=aclarai
 
 # External Neo4j configuration  
-NEO4J_HOST=my-neo4j-server.example.com
+NEO4J_HOST=neo4j.example.invalid
 NEO4J_BOLT_PORT=7687
 NEO4J_USER=neo4j
 NEO4J_PASSWORD=secure_password
 
 # External RabbitMQ configuration
-RABBITMQ_HOST=my-rabbitmq-server.example.com
+RABBITMQ_HOST=rabbitmq.example.invalid
 RABBITMQ_PORT=5672
 RABBITMQ_USER=aclarai_user
 RABBITMQ_PASSWORD=secure_password
@@ -161,13 +165,6 @@ service_discovery:
 ```bash
 # Start with all external services
 make up-external-all
-
-# The output will show:
-# 🐳 Starting Docker Compose with profiles: default
-#    External services:
-#    - PostgreSQL: External
-#    - Neo4j: External
-#    - RabbitMQ: External
 ```
 
 Only the application services (aclarai-core, vault-watcher, etc.) will start in Docker.
@@ -203,7 +200,7 @@ USE_EXTERNAL_NEO4J=false
 USE_EXTERNAL_RABBITMQ=false
 
 # External PostgreSQL
-POSTGRES_HOST=external-postgres.example.com
+POSTGRES_HOST=postgres.example.invalid
 POSTGRES_USER=aclarai_user
 POSTGRES_PASSWORD=secure_password
 
@@ -284,10 +281,10 @@ make status
 ### External Database Development
 
 ```bash
-# Configure for external databases
-echo "USE_EXTERNAL_POSTGRES=true" >> .env
-echo "USE_EXTERNAL_NEO4J=true" >> .env
-echo "POSTGRES_HOST=my-external-db.com" >> .env
+# Edit existing assignments in .env and set both external endpoints
+# USE_EXTERNAL_POSTGRES=true
+# USE_EXTERNAL_NEO4J=true
+nano .env
 
 # Create config override
 mkdir -p settings
@@ -341,11 +338,8 @@ service_discovery:
 
 **Issue: Service dependency errors**
 ```bash
-# Check what profiles are active
-./scripts/docker-compose-manager.sh config
-
-# Verify environment variables
-grep USE_EXTERNAL .env
+# Check which services are selected
+./scripts/docker-compose-manager.sh config --services
 ```
 
 ### Validation Script

@@ -61,6 +61,9 @@ class TestaclaraiConfig:
             "LOG_LEVEL",
             "DEBUG",
             "DOCKER_CONTAINER",
+            "USE_EXTERNAL_POSTGRES",
+            "USE_EXTERNAL_NEO4J",
+            "USE_EXTERNAL_RABBITMQ",
         ]
         for var in self.env_vars:
             if var in os.environ:
@@ -140,6 +143,36 @@ class TestaclaraiConfig:
         config = aclaraiConfig.from_env()
         # Should apply fallback for external IP
         assert config.postgres.host == "host.docker.internal"
+
+    @pytest.mark.parametrize("prefer", [True, False])
+    def test_explicit_external_addresses_are_kept_in_containers(self, prefer):
+        os.environ["DOCKER_CONTAINER"] = "true"
+        for service, address in (
+            ("postgres", "db.example.invalid"),
+            ("neo4j", "192.0.2.9"),
+            ("rabbitmq", "mq.example.invalid"),
+        ):
+            os.environ[f"USE_EXTERNAL_{service.upper()}"] = "true"
+            os.environ[f"{service.upper()}_HOST"] = address
+            assert (
+                aclaraiConfig._apply_service_host_fallback(address, service, prefer)
+                == address
+            )
+        config = aclaraiConfig.from_env()
+        assert config.postgres.host == "db.example.invalid"
+        assert config.neo4j.host == "192.0.2.9"
+        assert config.rabbitmq_host == "mq.example.invalid"
+
+    def test_external_selection_respects_other_local_mappings(self):
+        os.environ["DOCKER_CONTAINER"] = "true"
+        os.environ["USE_EXTERNAL_POSTGRES"] = "true"
+        os.environ["USE_EXTERNAL_NEO4J"] = "false"
+        resolve = aclaraiConfig._apply_service_host_fallback
+        assert resolve("127.0.0.1", "postgres") == "127.0.0.1"
+        assert resolve("localhost", "neo4j") == "neo4j"
+        assert resolve("127.0.0.1", "rabbitmq") == "rabbitmq"
+        assert aclaraiConfig._apply_host_fallback("localhost") == "localhost"
+        assert aclaraiConfig._apply_host_fallback("127.0.0.1") == "127.0.0.1"
 
     def test_host_fallback_keeps_docker_services(self):
         """Test that Docker service names are not changed."""

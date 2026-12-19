@@ -1,0 +1,7 @@
+services:
+  neo4j: !reset null
+  aclarai-core:
+    depends_on:
+      neo4j: !reset null
+volumes:
+  neo4j_data: !reset null

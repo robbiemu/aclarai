@@ -22,7 +22,7 @@ Use nine clean source trees under one parent. Run `python3.12 -I release/audit_s
 
 | Repository | Before | Production Python modules before → after | Lines before → after |
 |---|---|---:|---:|
-| aclarai | `6afca4d` | 113 → 121 | 25,320 → 17,451 |
+| aclarai | `6afca4d` | 113 → 121 | 25,320 → 17,389 |
 | aclarai-contracts | `93c8ed6` | 1 → 1 | 408 → 408 |
 | aclarai-import | `8946d0d` | 1 → 9 | 97 → 1,513 |
 | aclarai_claimify | `6c03f62` | 31 → 35 | 6,745 → 6,822 |
@@ -31,7 +31,7 @@ Use nine clean source trees under one parent. Run `python3.12 -I release/audit_s
 | aclarai-obsidian | `bf4a84f` | 1 → 4 | 409 → 903 |
 | aclarai-hindsight | `0c0464f` | 9 → 9 | 1,740 → 1,819 |
 | aclarai-neo4j | `e373420` | 12 → 13 | 3,132 → 3,325 |
-| **Total** | | **175 → 213** | **39,035 → 35,173** |
+| **Total** | | **175 → 213** | **39,035 → 35,111** |
 
 The scanner includes runtime Python under the client, service packages, shared library, standalone components and separately packaged extension. It excludes tests, non-package launch scripts, generated release tooling, YAML and documentation. It found one identical cross-repository module of ten or more lines before and zero after. Cross-repository groups of matching function bodies fell from 16 to zero. Within-repository groups fell from five to zero. No component imported a host package in either scan.
 
@@ -43,5 +43,6 @@ The function comparison uses identical Python syntax trees for executable bodies
 - External plugins and configured inference are opt-in. The raw extraction adapter binds the passage, revision and stage input before accepting evidence. The original service constructors remain available. Separate raw sources now have distinct citation IDs. Existing ID mappings require review.
 - The legacy importer preserves occupied files using deterministic suffixes. A conversion preview never promises a completed save. Skipped evaluation workflows preserve old scores. An attempted evaluation still follows its established failure and zero-value behavior.
 - Tests cover the five common provider questions, held evidence, evidence identity changes, independent explanations, three reviewed paragraph edits, interrupted publishing, decline, apply, rollback and equivalent final inventories. Dedicated disposable tests also cover authenticated Hindsight extension operation, lifecycle and backup, both Neo4j provenance conventions and optional GDS.
+- The legacy Compose manager removes explicitly external services, dependency edges and volumes from its rendered model. All applications receive its resolved flags. The shared host resolver keeps explicitly selected external endpoints and the historical fallback for other service names.
 - Legacy jobs still require explicit graph and vector capabilities. Their historical data formats and direct writes remain available to existing services. They do not gain the reviewed client's guarantees. Legacy model quality, pgvector candidate-key migration and complete operation of every service against an existing database are separate verification tasks. Historical candidate keys still truncate text, and older graph schema variants may require mapping name/text and score storage before enabling jobs.
 - The default client excludes heavyweight model runtimes and all service processes. Independent package evolution requires a new coordinated manifest and full acceptance before changing a client's dependency set. See the [release procedure](../release/README.md) and [migration guide](migration.md).

@@ -28,15 +28,20 @@ jobs:
           python -I -m pip install --only-binary=:all: --require-hashes -r "$RUNNER_TEMP/yaml.txt"
           python -I -B - <<'PY'
           import os, pathlib, subprocess, yaml
+          class ComposeLoader(yaml.SafeLoader):
+              pass
+          ComposeLoader.add_constructor("!reset", ComposeLoader.construct_yaml_null)
           for name in subprocess.check_output(["git", "ls-files", "-z"]).split(b"\0"):
               path = pathlib.Path(os.fsdecode(name))
               if path.suffix == ".py":
                   compile(path.read_bytes(), str(path), "exec")
               elif path.suffix in {".yaml", ".yml"}:
-                  list(yaml.safe_load_all(path.read_bytes()))
+                  loader = ComposeLoader if path.match("docker-compose.external-*.yml") else yaml.SafeLoader
+                  list(yaml.load_all(path.read_bytes(), Loader=loader))
           PY
       - name: Check all Compose profiles without starting services
         run: |
           cp .env.example .env
           docker compose --profile '*' config --quiet
           docker compose --profile default config --quiet
+          python -I -B scripts/test_compose_manager.py
