@@ -306,11 +306,15 @@ class Workspace:
 
         outputs = {}
         links = {}
+        prepared = []
         for page in pages:
             if page.origin == "derived":
                 page = replace(
                     page, body=re.sub(r"\[\[generated:([^|\]]+)", resolve, page.body)
                 )
+            self.pub.publish(page, preflight=True)
+            prepared.append(page)
+        for page in prepared:
             stem, changed, sha = self.pub.publish(page)
             outputs[stem] = sha
             if page.kind == "synthesis":

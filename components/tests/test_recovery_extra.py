@@ -156,6 +156,37 @@ def test_approval_requires_exact_citation_resolution(tmp_path, status):
         assert not ws.status()["applied"]
 
 
+def test_existing_conflict_blocks_entire_linked_publication(tmp_path):
+    config = profile(tmp_path, {"gate": GATE})
+    with Workspace(config) as ws:
+        assert ws.cycle(Reader(MONITOR), 5)["phase"] == "settled"
+        old = contents(ws)
+        (topic,) = [
+            ws.pub.generated / name
+            for name, raw in old.items()
+            if b'kind: "topic"' in raw
+        ]
+        topic.write_bytes(old[topic.name] + b"\n\nManual correction in progress.")
+        before = snapshot(ws)
+        revised = replace(
+            MONITOR,
+            ref=replace(MONITOR.ref, revision="r2"),
+            text=MONITOR.text + " Only reporting devices were counted.",
+        )
+        reader = Reader(revised)
+        assert ws.cycle(reader, 5)["holds"]
+        assert not ws.review()
+        assert snapshot(ws) == before
+
+    with Workspace(config) as restarted:
+        topic.write_bytes(old[topic.name])
+        assert restarted.cycle(reader, 5)["phase"] == "settled"
+        after = contents(restarted)
+        assert after.keys() == old.keys()
+        assert all(after[name] != old[name] for name in old)
+        assert restarted.cycle(reader, 5)["processed"] == 0
+
+
 def test_reflowed_annotation_excluded_without_hiding_other_paragraphs(tmp_path):
     reader = Reader(MONITOR)
     config = profile(tmp_path, {"gate": GATE})
