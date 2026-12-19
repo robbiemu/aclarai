@@ -292,9 +292,17 @@ async def exercise(root, uri, listener):
                     await asyncio.sleep(0.02)
             assert server.started
             await retain(ONE, "replace")
+            # A hand-written profile has no initialized state yet. Diagnostics
+            # must leave it missing until the operator prepares a private root.
+            missing = await asyncio.to_thread(
+                cli, root / "profile.json", "doctor", code=2
+            )
+            assert missing["profile"] == "unsafe_state" and not profile.state.exists()
+            profile.state.mkdir(mode=0o700)
             stock = await asyncio.to_thread(cli, root / "profile.json", "doctor")
             assert stock["ready"] and stock["capabilities"] == {"memories": "complete"}
-            assert not extension_queries
+            assert not extension_queries and not list(profile.state.iterdir())
+            assert not (vault / ".aclarai-scratch").read_bytes()
             opt_in = root / "opt-in.json"
             opt_in.write_text(
                 json.dumps(
