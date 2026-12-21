@@ -1,5 +1,7 @@
 # Claim-Concept Linking Tutorial
 
+> **Legacy service archive.** This page describes the earlier service stack or its design. For the installed client, see the [chat guide](../chat-exports.md) and [current architecture](../architecture.md).
+
 This tutorial walks you through using the claim-concept linking system to establish semantic relationships between claims and concepts using LLM-based classification.
 
 ## Prerequisites

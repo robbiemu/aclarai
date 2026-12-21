@@ -1,5 +1,7 @@
 # Concept Summary Agent
 
+> **Legacy service archive.** This page describes the earlier service stack or its design. For the installed client, see the [chat guide](../chat-exports.md) and [current architecture](../architecture.md).
+
 ## Configuration
 The Concept Summary Agent can be configured through the Aclarai UI panel under the "Highlight & Summary" section with the following parameters:
 

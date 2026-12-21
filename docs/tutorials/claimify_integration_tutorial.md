@@ -1,5 +1,7 @@
 # Claimify Pipeline Integration Tutorial
 
+> **Legacy service archive.** This page describes the earlier service stack or its design. For the installed client, see the [chat guide](../chat-exports.md) and [current architecture](../architecture.md).
+
 This tutorial provides a complete walkthrough of integrating the Claimify pipeline with Neo4j graph storage, from initial setup to advanced usage patterns.
 
 ## Learning Objectives

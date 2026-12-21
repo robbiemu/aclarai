@@ -1,5 +1,7 @@
 ## 🧠 Purpose
 
+> **Legacy service archive.** This page describes the earlier service stack or its design. For the installed client, see the [chat guide](../chat-exports.md) and [current architecture](../architecture.md).
+
 This job ensures that each `(:Concept)` node and its corresponding entry in the vector index reflect the **current meaning** of its Tier 3 Markdown file in the Obsidian vault. It detects **semantic drift** caused by manual edits and updates the embedding and graph metadata accordingly.
 
 ---

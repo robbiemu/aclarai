@@ -1,3 +1,5 @@
+> **Legacy service archive.** This page describes the earlier service stack or its design. For the installed client, see the [chat guide](../chat-exports.md) and [current architecture](../architecture.md).
+
 Obsidian doesn’t place an exclusive lock on a Markdown file that’s open in an editor tab.
 Its desktop app (an Electron/Node process) simply loads the file into memory and, on each save, writes the whole text back to disk with a normal `fs.writeFile` call. That default Node write mode keeps the handle open only long enough to finish the write and **allows other processes to open the file at the same time**. Users regularly edit the same note in VS Code or Vim while Obsidian is running; the last program to hit *Save* just wins, and Obsidian then notices the timestamp change and re‑indexes the note ([Obsidian Forum][1]).
 

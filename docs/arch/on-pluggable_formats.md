@@ -1,5 +1,7 @@
 ## 🧩 Skeleton for the Pluggable Format Conversion System
 
+> **Legacy service archive.** This page describes the earlier service stack or its design. For the installed client, see the [chat guide](../chat-exports.md) and [current architecture](../architecture.md).
+
 ### 🔁 Main Execution Flow
 
 ```python

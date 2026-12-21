@@ -1,6 +1,8 @@
 # aclarai Core
 
-This service is the main processing engine for the aclarai project. It handles ingestion of conversational data, extraction of claims, generation of summaries, linking concepts, and interacts with the vector store and knowledge graph.
+> **Legacy service.** The [chat client](../../README.md) runs independently. Use the [service development guide](../../release/README.md#legacy-service-development) before working on this deployment.
+
+This service is the processing engine for the legacy service deployment. It handles ingestion of conversational data, extraction of claims, generation of summaries, linking concepts, and interacts with the vector store and knowledge graph.
 
 ## Installation Scripts
 

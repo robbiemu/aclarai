@@ -1,5 +1,7 @@
 # 🔍 Evaluation Roles
 
+> **Legacy service archive.** This page describes the earlier service stack or its design. For the installed client, see the [chat guide](../chat-exports.md) and [current architecture](../architecture.md).
+
 This document defines the evaluation agents in aclarai’s Claimify pipeline. These agents assess the quality of extracted claims — judging whether they are verifiable, complete, and independent. These evaluations help determine whether claims should be linked to concepts, retained in summaries, promoted into Tier 2 or 3 vault pages, or subjected to further evidence enrichment.
 
 The evaluation agents are part of **Phase 2** of the pipeline, after claims have been extracted through aclarai’s implementation of Claimify’s four-stage process.

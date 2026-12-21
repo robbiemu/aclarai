@@ -1,5 +1,7 @@
 # Tutorial: Using the Noun Phrase Extractor
 
+> **Legacy service archive.** This page describes the earlier service stack or its design. For the installed client, see the [chat guide](../chat-exports.md) and [current architecture](../architecture.md).
+
 In this tutorial, you'll learn how to extract noun phrases from your knowledge graph nodes using the `NounPhraseExtractor`. By the end, you'll have successfully processed `(:Claim)` and `(:Summary)` nodes and stored the extracted phrases as concept candidates.
 
 ## Prerequisites

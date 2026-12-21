@@ -1,5 +1,7 @@
 # Coverage Evaluation Agent
 
+> **Legacy service archive.** This page describes the earlier service stack or its design. For the installed client, see the [chat guide](../chat-exports.md) and [current architecture](../architecture.md).
+
 The Coverage Evaluation Agent is a key component of aclarai's claim quality assessment pipeline. Its primary function is to determine how completely a factual claim captures all the verifiable information from its original source text.
 
 This agent ensures that claims are not just logically supported, but are also comprehensive, preventing the loss of critical details when summarizing information.

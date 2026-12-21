@@ -1,5 +1,7 @@
 # Tutorial: Tuning Concept Clustering
 
+> **Legacy service archive.** This page describes the earlier service stack or its design. For the installed client, see the [chat guide](../chat-exports.md) and [current architecture](../architecture.md).
+
 This tutorial guides you through choosing and tuning the clustering algorithm to get the most relevant and coherent thematic groups from your concepts.
 
 ## How to Choose and Tune Your Clustering Algorithm

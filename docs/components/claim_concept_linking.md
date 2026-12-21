@@ -1,5 +1,7 @@
 # Claim-Concept Linking System
 
+> **Legacy service archive.** This page describes the earlier service stack or its design. For the installed client, see the [chat guide](../chat-exports.md) and [current architecture](../architecture.md).
+
 This document describes the implementation of the claim-concept linking system for aclarai, following the architecture defined in `docs/arch/on-linking_claims_to_concepts.md`.
 
 ## Overview
@@ -164,7 +166,7 @@ print(f"Updated {results['files_updated']} Tier 2 files")
 Run the test suite:
 
 ```bash
-cd /home/runner/work/aclarai/aclarai
+# From the repository root with the legacy environment active
 uv run python -m pytest shared/tests/claim_concept_linking/ -v
 ```
 

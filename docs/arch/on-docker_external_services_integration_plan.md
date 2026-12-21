@@ -1,5 +1,7 @@
 # Docker and External Services Integration Plan
 
+> **Legacy service archive.** This page describes the earlier service stack or its design. For the installed client, see the [chat guide](../chat-exports.md) and [current architecture](../architecture.md).
+
 ## Overview
 This document outlines the configuration plan for integrating Docker service components with external services. It will guide developers on how to set up and switch between local Docker services and external ones, ensuring both development flexibility and deployment consistency.
 

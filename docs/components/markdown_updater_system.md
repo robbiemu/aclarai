@@ -1,5 +1,7 @@
 # Markdown Updater System
 
+> **Legacy service archive.** This page describes the earlier service stack or its design. For the installed client, see the [chat guide](../chat-exports.md) and [current architecture](../architecture.md).
+
 ## 🎯 Purpose
 
 The `MarkdownUpdaterService` is a dedicated component responsible for safely and atomically modifying Markdown files within the aclarai vault. Its primary goal is to provide a single, reliable interface for any backend service (such as the `DirtyBlockConsumer` orchestrating evaluation agents) that needs to add or update `aclarai`-specific metadata comments within existing documents, without corrupting the file or losing data.

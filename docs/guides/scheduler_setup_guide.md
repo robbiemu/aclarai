@@ -1,5 +1,7 @@
 # Scheduler Job Setup Guide
 
+> **Legacy service archive.** This page describes the earlier service stack or its design. For the installed client, see the [chat guide](../chat-exports.md) and [current architecture](../architecture.md).
+
 This guide explains how to set up and configure periodic jobs using aclarai's scheduler service.
 
 ## Overview

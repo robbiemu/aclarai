@@ -1,7 +1,3 @@
-# Shared Modules for aclarai
+# Shared compatibility code
 
-This directory contains Python modules, data models, utility functions, and other code artifacts that are intended to be shared across multiple services within the aclarai monorepo.
-
-Placing shared code here helps to avoid duplication and ensures consistency across the different parts of the aclarai system.
-
-Services can include these shared modules in their Python path or install them as part of their local development setup.
+Existing service applications import `aclarai_shared` for configuration, orchestration and compatibility wrappers. Reusable processing and Markdown code lives in the [standalone components](../docs/architecture.md). Use the [staged legacy environment](../release/README.md#legacy-service-development) for development. The [installed chat client](../README.md) works independently of these services.

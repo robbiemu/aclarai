@@ -1,5 +1,7 @@
 # Embedding Models Guide
 
+> **Legacy service archive.** This page describes the earlier service stack or its design. For the installed client, see the [chat guide](../chat-exports.md) and [current architecture](../architecture.md).
+
 This document describes the embedding model system for aclarai's semantic vector generation functionality, providing configurable support for multiple embedding providers.
 
 ## Overview
@@ -313,4 +315,4 @@ embedding:
 
 - Explore the [Embedding System Tutorial](../tutorials/embedding_system_tutorial.md) for hands-on examples
 - Check the [Vector Store Documentation](../arch/on-vector_stores.md) for storage integration
-- See the [Configuration Guide](../arch/design_config_panel.md) for advanced settings
+- See the [Configuration panel overview](../components/config_panel.md)

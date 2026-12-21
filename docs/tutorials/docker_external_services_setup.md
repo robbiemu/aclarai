@@ -1,5 +1,7 @@
 # Docker and External Services Setup Tutorial
 
+> **Legacy service archive.** This page describes the earlier service stack or its design. For the installed client, see the [chat guide](../chat-exports.md) and [current architecture](../architecture.md).
+
 This tutorial walks you through configuring Aclarai to work with either Docker services or external services (PostgreSQL, Neo4j, RabbitMQ) depending on your development and deployment needs.
 
 This is the legacy stack. Follow the [build and isolation prerequisites](../DOCKER_COMPOSE_USAGE.md) before starting it. The workspace client needs no Compose services. Starting the stack activates a watcher and scheduler and can write data or call configured providers.

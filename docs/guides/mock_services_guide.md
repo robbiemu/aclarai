@@ -1,5 +1,7 @@
 # Mock Services for Claim-Concept Linking Development
 
+> **Legacy service archive.** This page describes the earlier service stack or its design. For the installed client, see the [chat guide](../chat-exports.md) and [current architecture](../architecture.md).
+
 This document describes how to use the in-memory mock services provided for claim-concept linking development and testing.
 
 ## Overview

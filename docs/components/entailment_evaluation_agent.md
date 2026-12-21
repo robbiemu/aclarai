@@ -1,5 +1,7 @@
 # Entailment Evaluation Agent
 
+> **Legacy service archive.** This page describes the earlier service stack or its design. For the installed client, see the [chat guide](../chat-exports.md) and [current architecture](../architecture.md).
+
 The Entailment Evaluation Agent is responsible for assessing whether a given source text logically entails a claim derived from it. This is a crucial step in the claim processing pipeline to ensure the quality and factual grounding of claims.
 
 ## 🎯 Purpose

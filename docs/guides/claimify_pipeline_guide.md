@@ -1,5 +1,7 @@
 # Claimify Pipeline Configuration and Usage Guide
 
+> **Legacy service archive.** This page describes the earlier service stack or its design. For the installed client, see the [chat guide](../chat-exports.md) and [current architecture](../architecture.md).
+
 This guide demonstrates how to configure and use the Claimify pipeline to extract high-quality claims from text content.
 
 ## Overview

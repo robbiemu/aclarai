@@ -1,5 +1,7 @@
 # 🧠 On Writing Vault Documents
 
+> **Legacy service archive.** This page describes the earlier service stack or its design. For the installed client, see the [chat guide](../chat-exports.md) and [current architecture](../architecture.md).
+
 This document defines the expected output formats, content structure, and agent responsibilities for all agents that write Markdown documents to the aclarai vault. Each of these agents is scheduled and configured through the system and is responsible for maintaining consistent, structured, high-quality pages.
 
 ---

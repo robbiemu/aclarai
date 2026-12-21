@@ -1,5 +1,7 @@
 # ✅ Sentence Splitting Strategy for Claimify Input
 
+> **Legacy service archive.** This page describes the earlier service stack or its design. For the installed client, see the [chat guide](../chat-exports.md) and [current architecture](../architecture.md).
+
 > 🎯 **Goal:** Break Tier 1 blocks into semantically coherent, complete-enough chunks for the Claimify pipeline, with every chunk going through Selection.
 
 

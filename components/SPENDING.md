@@ -1,4 +1,6 @@
-# Preparing a later API backfill
+# Optional Hindsight API processing
+
+The local chat workflow never uses this path. This guide is for operators of an explicitly configured Hindsight workspace considering third-party processing of authorized facts.
 
 Local follow, backfill, review and folder delivery can run without an API key.
 Service inference routes are independent. Payment requires explicit approval
@@ -17,7 +19,7 @@ Contributors with the adjacent source checkouts can also run
 `sh components/preview.sh` from the core repository.
 
 For an authorized scope, make a private copy of
-[the sample plan](https://github.com/robbiemu/aclarai/blob/v0.3.0/components/estimate.example.json).
+[the sample plan](estimate.example.json).
 Set the eligibility tag and review the model and budget assumptions. Use the
 isolated environment and profile in the workspace guide. Both commands read only the configured Hindsight broker.
 Neither contacts OpenAI. Use only a bank approved for this purpose.
@@ -48,9 +50,7 @@ inspection. Avoid logging or sharing returned prompts.
 
 ## Price and request assumptions
 
-Use [GPT-6.1 Terra](https://developers.openai.com/api/docs/models/gpt-6.1-terra)
-at the standard short-input global rate of $1 per million input tokens and
-$5 per million output tokens. The optional plan field `reasoning_effort` accepts
+The packaged policy assumes `gpt-6.1-terra` at $1 per million input tokens and $5 per million output tokens. These are the values used by the estimator. Confirm availability, pricing and billing terms independently before any approval. The optional plan field `reasoning_effort` accepts
 `none` (the default) and `low`. Either change creates a new approval digest.
 The model handles at most 24 original facts and 12,000 bytes of serialized
 evidence per request. Both settings use the same 1,024 token output cap.
@@ -61,8 +61,7 @@ The Responses request uses `store: false`, standard service, no tools and
 [explicit caching](https://developers.openai.com/api/docs/guides/prompt-caching)
 without breakpoints. The receipt must show no cache writes, cache reads or
 additional media charges. Review [provider retention](https://developers.openai.com/api/docs/guides/your-data)
-before approving any private content. Disabling response storage does not
-remove ordinary abuse monitoring. Confirm the exact organization, project,
+before approving any private content. Check retention and monitoring separately from response storage. Confirm the exact organization, project,
 credit balance and permission to transmit the selected material.
 
 Recheck prices at approval. Update `api_policy.py` and regenerate the manifest
@@ -134,5 +133,5 @@ to distinguish estimated usage from actual charges or credits.
    weak answers or withhold unfamiliar wording. Failed canaries remain accounted
    for and block progression. Outputs remain private candidate drafts.
    Review them against the original facts before any publication. The spending function has no note or graph writer. Once every approved
-   reading validates, the separate [reviewed delivery](https://github.com/robbiemu/aclarai/blob/v0.3.0/components/README.md#delivery-to-an-existing-vault)
+   reading validates, the separate [reviewed delivery](README.md#delivery-to-an-existing-vault)
    command can preview the exact pages with `--api-plan`. Local editing stays separate.

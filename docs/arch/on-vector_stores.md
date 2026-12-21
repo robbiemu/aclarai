@@ -1,5 +1,7 @@
 ## 📦 Vector Store Summary (Approved)
 
+> **Legacy service archive.** This page describes the earlier service stack or its design. For the installed client, see the [chat guide](../chat-exports.md) and [current architecture](../architecture.md).
+
 This document summarizes the vector tables we’ve committed to implementing, their purpose, and the sprints/tasks where they are used.
 
 ---

@@ -1,105 +1,40 @@
-# Plugin System Guide
+# Legacy format plugins
 
-This guide provides a comprehensive overview of the aclarai plugin system, which is designed for converting various file formats into standardized Tier 1 Markdown documents. The system is built around a central `ImportOrchestrator` and a `PluginManager` that automatically discovers and manages plugins.
+The current [chat importer](../chat-exports.md) validates selected exports directly. For callers of the older Tier 1 service, [aclarai-import](https://github.com/robbiemu/aclarai-import) supplies a separate plugin registry and conversion interface. The host keeps compatibility imports under `aclarai_shared`.
 
-## Core Concepts
+## Register a format
 
--   **Plugin**: A Python class that implements the `Plugin` interface. Each plugin is responsible for recognizing and converting a specific file format.
--   **`ImportOrchestrator`**: The main entry point for all conversion tasks. It takes a file, finds the right plugin using the `PluginManager`, and returns a structured `ImportResult`.
--   **`PluginManager`**: Automatically discovers, loads, and orders all available plugins using Python's `entry_points` mechanism. This means you never have to manually create a plugin registry.
--   **`ImportResult`**: A dataclass that encapsulates the result of an import operation, including a status (`ImportStatus`), a message, and the list of generated `MarkdownOutput` objects.
-
-## Usage
-
-The primary way to interact with the plugin system is through the `ImportOrchestrator`.
+A plugin receives the full input text and the selected path. Run only trusted code on material approved for that code. The following synthetic example runs in memory with the default client installed.
 
 ```python
 from pathlib import Path
-from aclarai_shared.import_system import ImportOrchestrator
-from aclarai_shared.plugin_manager import PluginManager
+from aclarai_import import MarkdownOutput, Plugin, PluginManager
 
-# 1. Initialize the PluginManager and ImportOrchestrator
-plugin_manager = PluginManager()
-orchestrator = ImportOrchestrator(plugin_manager)
+class Example(Plugin):
+    def can_accept(self, raw_input):
+        return raw_input == "EXAMPLE"
 
-# 2. Define the input file
-input_file = Path("path/to/your/conversation.txt")
+    def convert(self, raw_input, path):
+        return [MarkdownOutput(title="Example", markdown_text="A short exchange.")]
 
-# 3. Process the file
-result = orchestrator.import_file(input_file)
-
-# 4. Check the result
-print(f"Import status: {result.status.name}")
-if result.status == ImportStatus.SUCCESS:
-    for output in result.outputs:
-        print(f"  - Title: {output.title}")
-        print(f"    Markdown length: {len(output.markdown_text)}")
-elif result.status == ImportStatus.ERROR:
-    print(f"  Error: {result.message}")
+manager = PluginManager()
+manager.register_plugin(Example())
+plugin = manager.find_accepting_plugin("EXAMPLE")
+assert isinstance(plugin, Example)
+assert plugin.convert("EXAMPLE", Path("trial.txt"))[0].title == "Example"
 ```
 
-## Plugin Development
-
-Creating a new plugin is straightforward. You need to create a class that inherits from `Plugin` and implement two methods: `can_accept()` and `convert()`.
-
-### 1. Implement the `Plugin` Interface
-
-```python
-# src/my_plugin/plugin.py
-from pathlib import Path
-from typing import List
-from aclarai_shared.plugin_interface import Plugin, MarkdownOutput
-
-class MyCustomPlugin(Plugin):
-    @property
-    def priority(self) -> int:
-        return 10  # Higher number means higher priority
-
-    def can_accept(self, raw_input: str) -> bool:
-        # Check if this plugin can handle the file format.
-        # Be specific to avoid conflicts with other plugins.
-        return raw_input.strip().startswith("MY-CUSTOM-FORMAT-V1")
-
-    def convert(self, raw_input: str, file_path: Path) -> List[MarkdownOutput]:
-        # Your conversion logic here.
-        # Parse the raw_input and return a list of MarkdownOutput objects.
-        return [
-            MarkdownOutput(
-                title="My Custom Conversation",
-                markdown_text="speaker1: Hello!\n<!-- aclarai:id=blk_123 ver=1 -->\n^blk_123",
-                metadata={}
-            )
-        ]
-```
-
-### 2. Register the Plugin via `entry_points`
-
-To make your plugin discoverable by the `PluginManager`, you need to register it in your project's `pyproject.toml` file under the `aclarai.plugins` entry point group.
+For an installed plugin, declare a name in its own `pyproject.toml`.
 
 ```toml
-# pyproject.toml
 [project.entry-points."aclarai.plugins"]
 my_custom_plugin = "my_plugin.plugin:MyCustomPlugin"
 ```
 
--   `my_custom_plugin`: A unique name for your plugin's entry point.
--   `my_plugin.plugin:MyCustomPlugin`: The import path to your plugin class.
+A caller must select that name with `PluginManager(trusted_plugins=["my_custom_plugin"])`. Loading an entry point executes its module and constructor. Installed packages alone never enable discovery. The manager skips missing, duplicate or invalid entries. It tries selected plugins in order before the built-in fallback. Check the actual converter used.
 
-Once your package is installed (e.g., with `pip install .`), the `PluginManager` will automatically find and load it.
+## Preview and save separately
 
-## The `ImportResult` and `ImportStatus`
+`ImportOrchestrator(manager).import_file(path)` returns an `ImportResult`. Inspect `status`, `message`, `plugin_used` and `conversion_outputs`. Success means a conversion exists in memory. A skipped file can be unsupported or generated. Error details can contain paths, so keep them private.
 
-The `ImportOrchestrator` always returns an `ImportResult` object, which provides clear feedback on the outcome of the operation. The `status` field is an `ImportStatus` enum with the following members:
-
--   `SUCCESS`: The file was successfully converted.
--   `SKIPPED`: The file was skipped (e.g., it was empty).
--   `ERROR`: An error occurred during conversion. The `message` field will contain details.
--   `NO_PLUGIN_FOUND`: No suitable plugin could be found to handle the file.
-
-This structured result makes error handling robust and predictable.
-
-## The Default Plugin
-
-The system includes a `DefaultPlugin` that serves as a fallback. It has a low priority and its `can_accept()` method always returns `True`. This ensures that if no other plugin can handle a file, the `DefaultPlugin` will attempt to process it using general-purpose pattern matching and LLM-based extraction.
-
-Because of automatic discovery, you do **not** need to do anything to enable it. It is always available as a fallback.
+For actual first-level files, use the [Tier 1 writing example](../tutorials/tier1_import_tutorial.md). A [built-in parser](../tutorials/default_plugin_tutorial.md) handles known text locally. A model fallback requires a supplied completion implementation and independent approval for the data and cost.

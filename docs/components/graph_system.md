@@ -1,5 +1,7 @@
 # Neo4j Graph System
 
+> **Legacy service archive.** This page describes the earlier service stack or its design. For the installed client, see the [chat guide](../chat-exports.md) and [current architecture](../architecture.md).
+
 The graph system provides functionality for creating and managing `:Claim` and `:Sentence` nodes in the aclarai Neo4j knowledge graph.
 
 ## Overview

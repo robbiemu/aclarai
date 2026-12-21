@@ -1,5 +1,7 @@
 # Configuration Guide
 
+> **Legacy service archive.** This page describes the earlier service stack or its design. For the installed client, see the [chat guide](../chat-exports.md) and [current architecture](../architecture.md).
+
 ## Highlight & Summary Configuration
 The "Highlight & Summary" section in the Aclarai UI panel provides controls for configuring the Subject Summary and Concept Summary agents:
 
@@ -371,6 +373,6 @@ To restore all settings to defaults:
 
 ## Related Documentation
 
-- [Configuration Panel Design](../arch/design_config_panel.md) - Technical design specification
-- [UI System](components/ui_system.md) - Overall UI architecture
+- [Configuration panel overview](../components/config_panel.md)
+- [UI System](../components/ui_system.md) - Overall UI architecture
 - [Model Configuration](../arch/on-evaluation_agents.md) - Model selection guidelines

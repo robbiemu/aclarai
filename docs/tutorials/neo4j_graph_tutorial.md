@@ -1,5 +1,7 @@
 # Neo4j Graph Management Tutorial
 
+> **Legacy service archive.** This page describes the earlier service stack or its design. For the installed client, see the [chat guide](../chat-exports.md) and [current architecture](../architecture.md).
+
 This tutorial shows you how to use the aclarai Neo4j graph system to create and manage `(:Claim)` and `(:Sentence)` nodes in your knowledge graph. We'll walk through everything from basic data models to real-world integration patterns.
 
 ## What You'll Learn

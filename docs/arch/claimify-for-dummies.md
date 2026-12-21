@@ -1,5 +1,7 @@
 ## **Claimify for Dummies: A Developer's Guide to Extracting High-Quality Factual Claims**
 
+> **Legacy service archive.** This page describes the earlier service stack or its design. For the installed client, see the [chat guide](../chat-exports.md) and [current architecture](../architecture.md).
+
 ### The Big Idea
 
 Imagine you have a long text from an LLM, like an answer to a complex question. You want to fact-check it. Doing it all at once is hard. A common strategy is to **"Decompose-then-Verify"**:

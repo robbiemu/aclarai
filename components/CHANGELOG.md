@@ -1,10 +1,17 @@
 # aclarai changelog
 
+## 0.4.0 · Chat exports to a maintained vault
+
+- Initialize a local chat workspace and import ChatGPT-style text exports, simple message JSON or attributed transcripts. Preview unsupported records and explicitly accept revisions.
+- Publish linked transcripts, digests and shared topics to an owned Markdown folder. Refresh only intact output, preserve prior sets privately and resume interrupted publication.
+- Move Hindsight to `aclarai[hindsight]`. New bank workspaces require `init --backend hindsight`. Keep prior profiles with the matching extra installed. Neo4j and Claimify remain optional.
+- Coordinate ten distributions at 0.4.0 with API 1. Keep the reader's full-inventory reconciliation, citation checks, grouped edit review and one-time delivery. The separate incremental experiment is excluded.
+
 ## 0.3.0 · Reviewed delivery and metered synthesis
 
 - Preview, deliver and withdraw a single generated folder without editing existing notes. A fresh Hindsight inventory, intact local pages and exact approval are required.
 - Add a counts-only estimate and project key references. Bind approved prompts, reasoning settings, usage, provider receipts and validated drafts to a private campaign. Unknown attempts retain the full reservation.
-- Use the updated model and pricing in [the spending guide](https://github.com/robbiemu/aclarai/blob/v0.3.0/components/SPENDING.md). Reconcile older ledgers before starting fresh. Prior approval digests cannot be reused.
+- Use the updated model and pricing in the matching spending guide. Reconcile older ledgers before starting fresh. Prior approval digests cannot be reused.
 - Pin aclarai-obsidian 0.3.0, reasoning and editor 0.2.1. Keep the other packages on 0.2.0 and contracts API 1. Recompute excerpts using the new processing revision on the next authorized reconciliation.
 
 ## 0.2.0 · Coordinated beta

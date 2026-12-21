@@ -1,5 +1,7 @@
 ## 🧠 Tier 3 Concept RAG Workflow Design
 
+> **Legacy service archive.** This page describes the earlier service stack or its design. For the installed client, see the [chat guide](../chat-exports.md) and [current architecture](../architecture.md).
+
 ### Goal
 Enable structured Markdown generation for `[[Concept]]` pages using a hybrid RAG (Retrieval-Augmented Generation) strategy, leveraging both the graph and existing vector stores.
 

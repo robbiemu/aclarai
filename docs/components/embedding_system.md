@@ -1,5 +1,7 @@
 # aclarai Embedding System Documentation
 
+> **Legacy service archive.** This page describes the earlier service stack or its design. For the installed client, see the [chat guide](../chat-exports.md) and [current architecture](../architecture.md).
+
 This document provides comprehensive documentation for the aclarai embedding system, which implements utterance chunk embedding and vector storage for the aclarai platform.
 
 ## Overview

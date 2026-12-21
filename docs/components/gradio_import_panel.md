@@ -1,5 +1,7 @@
 # Gradio Import Panel Integration
 
+> **Legacy service archive.** This page describes the earlier service stack or its design. For the installed client, see the [chat guide](../chat-exports.md) and [current architecture](../architecture.md).
+
 This document describes the implementation of the Gradio Import Panel that integrates with the aclarai plugin orchestrator system for automatic file format detection and processing.
 
 ## Overview
@@ -123,7 +125,7 @@ The implementation includes robust error handling:
 
 ### Test Scenarios
 1. **File Type Detection** - Various file formats and extensions
-2. **Plugin Selection** - Automatic plugin discovery and selection
+2. **Plugin Selection** - Selection among registered and explicitly trusted plugins
 3. **Fallback Behavior** - DefaultPlugin usage when no specific plugin matches
 4. **Queue Management** - Adding, updating, and clearing file queue
 5. **Duplicate Handling** - Skipping duplicate files
@@ -187,5 +189,5 @@ logger.info(
 
 - [Plugin System Guide](../guides/plugin_system_guide.md) - Plugin development
 - [Plugin Manager System](./plugin_manager_system.md) - Core orchestration
-- [Import Panel Design](../arch/design_import_panel.md) - UI design specification
+- [UI overview](../components/ui_system.md)
 - [Error Handling](../arch/on-error-handling-and-resilience.md) - Error handling patterns

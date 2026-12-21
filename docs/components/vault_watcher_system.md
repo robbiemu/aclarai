@@ -1,5 +1,7 @@
 # Vault Watcher System
 
+> **Legacy service archive.** This page describes the earlier service stack or its design. For the installed client, see the [chat guide](../chat-exports.md) and [current architecture](../architecture.md).
+
 The vault watcher system monitors Markdown files in the vault and detects dirty blocks for real-time synchronization with the Neo4j knowledge graph.
 
 ## Overview

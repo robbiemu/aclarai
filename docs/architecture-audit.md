@@ -1,5 +1,7 @@
 # Component ownership in aclarai 0.2.0
 
+> **Historical audit.** The measurements and behavior below describe the 0.2.0 component split. See the [current architecture](architecture.md) for local chat imports and optional readers in 0.4.0.
+
 A workspace has one authoritative knowledge backend. The host chooses capabilities and owns the foreground lifecycle. It never keeps a synchronized graph or substitutes an earlier local snapshot for a current citation. The contracts define the evidence exchanged across that boundary.
 
 ## What changed
@@ -18,7 +20,7 @@ A workspace has one authoritative knowledge backend. The host chooses capabiliti
 
 ## Reproducible comparison
 
-Use nine clean source trees under one parent. Run `python3.12 -I release/audit_sources.py "$PARENT"` on two sets, using the **same** scanner for both. For the baseline use the revisions below. For the coordinated release use the exact commits in the main release manifest. Directory names match GitHub, including the underscore in the Claimify repository.
+Use nine clean source trees under one parent. Run `python3.12 -I release/audit_sources.py "$PARENT"` on two sets, using the **same** scanner for both. For the baseline use the revisions below. For the after column use the 0.2.0 manifest. Directory names match GitHub, including the underscore in the Claimify repository.
 
 | Repository | Before | Production Python modules before → after | Lines before → after |
 |---|---|---:|---:|

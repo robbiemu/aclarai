@@ -1,5 +1,7 @@
 # 📄 aclarai Graph–Vault Sync Design
 
+> **Legacy service archive.** This page describes the earlier service stack or its design. For the installed client, see the [chat guide](../chat-exports.md) and [current architecture](../architecture.md).
+
 ### Overview
 
 aclarai maintains a **bidirectional sync** between Obsidian Markdown files and a Neo4j knowledge graph. To do this reliably, each atomic unit of content—called a **block**—must be:
