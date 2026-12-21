@@ -1,10 +1,10 @@
-# aclarai 0.4.0 beta
+# aclarai 0.4.1 beta
 
-Turn exported AI chats into a maintained Markdown vault. Each conversation gets a transcript and a digest. Shared topics link related turns, with the speaker and source one click away. The default installation works offline with no reader, model or API key.
+Read summaries across exported AI conversations and follow each point to a speaker and turn. Concept pages collect examples and limits. Subject pages explain what connects the concepts. Local writing requires no model, Claimify, reader or API key. It works best with explicit statements in English. Review conclusions against their sources.
 
 ## Try the sample
 
-Use standard CPython 3.11–3.14 on macOS or Linux. Verify the approved SHA-256 and provenance of `aclarai-0.4.0-offline.zip` before extracting it outside your vault. From the extracted kit, run the following.
+Use standard CPython 3.11–3.14 on macOS or Linux. Verify the approved SHA-256 and provenance of `aclarai-0.4.1-offline.zip` before extracting it outside your vault. From the extracted kit, run the following.
 
 ```sh
 python3 -I -B verify.py
@@ -23,12 +23,14 @@ aclarai import garden-example.json
 aclarai publish --vault Vault
 ```
 
-Open `Vault/aclarai/Index.md`. Two chats about a school rain garden produce six pages. Use a separate workspace for personal exports and protect the text in the vault and private snapshots. Read selected excerpts in context. English cues work best. Manual edits to generated files block refresh. Missing chats stay in the collection.
+Open `Vault/aclarai/Index.md`. Two chats about a school rain garden produce eleven pages. Read the **Rain garden** summary for the site decision, then follow **Drainage** to see the test that still needs a result. Use a separate workspace for personal exports. Protect the vault and private snapshots.
 
 ## Upgrading
 
-- Hindsight is now optional. In the installation above, use `requirements/hindsight.txt` for an existing Hindsight profile. Keep the original profile, paths and private state. Skip `init`. Run `doctor --offline` before reconnecting. For new delivery from an existing bank use `aclarai init --backend hindsight --no-incorporation`. Choose a separate folder such as `Hindsight/Generated`.
+- Hindsight remains optional. In the installation above, use `requirements/hindsight.txt` for an existing Hindsight profile. Keep the original profile, paths and private state. Skip `init`. Run `aclarai doctor --offline` before reconnecting. For new delivery from an existing bank use `aclarai init --backend hindsight --no-incorporation`. Choose a separate folder such as `Hindsight/Generated`.
 - Select `neo4j.txt` for an initialized graph partition, `extraction.txt` for the optional Claimify API or `full.txt` for all client capabilities. The server extension remains a separate administrator installation.
-- All ten distributions use 0.4.0 with contracts API 1. This release line keeps full-inventory reconciliation and reviewed Hindsight folder delivery. Earlier 0.3.0 source variants are distinct. Take a verified cold backup, reconcile any API ledger and retain the original environment for rollback.
+- From 0.4.0 chat workspaces run `aclarai review` and inspect the new preview before publishing again. The previous preview stays private.
+- Reader summaries now share concept and subject pages across groups. Older readers retain their existing scratch references. After a settled pass, find the combined copy at the `library` path under private state.
+- The host, reasoning, editor and Obsidian packages use 0.4.1. The other six distributions remain at 0.4.0. All use contracts API 1. This release line keeps full-inventory reconciliation and reviewed Hindsight folder delivery. Earlier 0.3.0 source variants are distinct. Take a verified cold backup, reconcile any API ledger and retain the original environment for rollback.
 
 The verified kit includes `docs/chat-exports.md`, `docs/migration.md` and a reader guide in `components/README.md`. The manifest records the matching [host source](https://github.com/robbiemu/aclarai) commit. The release asset set includes the source distribution, wheel, offline kit, compatibility manifest and `SHA256SUMS`.

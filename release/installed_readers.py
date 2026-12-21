@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import re
 import socket
 import sys
 from contextlib import nullcontext, redirect_stdout
@@ -38,6 +39,141 @@ def hindsight_request(
         return {**params, "items": [row], "total": 1}
     assert path == "memories/fact"
     return row
+
+
+def compare_studies(run, root: Path) -> None:
+    """Run the same two studies through a local collection and a simulated bank."""
+    first = hindsight_request(None, "memories/fact")
+    second = dict(
+        first,
+        id="b",
+        document_id="study-b",
+        text="Adaptive retries improved continuity during sustained failures.",
+    )
+    control = dict(
+        first,
+        id="c",
+        document_id="study-c",
+        text="Fixed retries improved throughput under normal conditions.",
+    )
+    joint = dict(
+        first,
+        id="derived",
+        document_id="overview",
+        type="observation",
+        fact_type="observation",
+        source_memory_ids=["b", "fact"],
+        text="This paraphrase is not another result.",
+    )
+    rows = [first, second]
+
+    def request(_reader, path, params=None, *, body=None, extension=False):
+        assert body is None and not extension
+        if path == "memories/list":
+            assert params["tags"] == ("approved",)
+            return {**params, "items": rows, "total": len(rows)}
+        return next(row for row in rows if path == "memories/" + row["id"])
+
+    reader = ("--profile", "comparison/profile.json")
+
+    def library():
+        assert run(*reader, "resume")["phase"] == "settled"
+        folder = root / "comparison/scratch/Aclarai Generated"
+        results = {}
+        for path in folder.glob("*.md"):
+            prefix, text = path.read_text().split("---\n\n", 1)
+            fields = {
+                k: json.loads(v)
+                for k, v in (line.split(": ", 1) for line in prefix.splitlines()[1:])
+            }
+            assert joint["text"] not in text
+            if fields["kind"] in ("subject", "concept") or fields["title"].endswith(
+                "across sources"
+            ):
+                key = fields["kind"], fields["title"]
+                assert key not in results
+                results[key] = (path.name, text, fields["citations"])
+        return results
+
+    with patch("aclarai_hindsight.transport.Transport.request", request):
+        run(
+            *reader,
+            "init",
+            "--non-interactive",
+            "--backend",
+            "hindsight",
+            "--bank",
+            "lab",
+            "--tag",
+            "approved",
+            "--no-incorporation",
+            "--token-file",
+            str(root / "synthetic.key"),
+            "--no-pages",
+        )
+        prior = library()
+        rows.append(joint)
+        combined = library()
+        for key in (
+            ("concept", "Adaptive retries"),
+            ("synthesis", "Adaptive retries across sources"),
+        ):
+            name, body, citations = combined[key]
+            assert (
+                prior[key][0] == name
+                and "brief injected failures and sustained failures" in body
+            )
+            assert len(citations) == 2 and {r["unit_id"] for r in citations} == {
+                "fact",
+                "b",
+            }
+        rows.append(control)
+        updated = library()
+        subject = updated["subject", "Retry strategies"][1]
+        assert (
+            "throughput" in subject and "continuity" in subject and "differ" in subject
+        )
+        assert len([k for k in updated if k[0] == "concept"]) == 2
+        destination = (
+            "--vault",
+            str(root / "test-vault"),
+            "--folder",
+            "Comparison",
+        )
+        plan = run(*reader, "delivery-plan", *destination)
+        assert plan["kinds"]["concept"] == 2 and plan["kinds"]["subject"] == 1
+        for cmd in ("deliver", "withdraw"):
+            assert run(*reader, cmd, *destination, "--approve", plan["approval"])[
+                "changed"
+            ]
+
+    path = root / "studies.json"
+    path.write_text(
+        json.dumps(
+            [
+                {
+                    "id": r["id"],
+                    "title": r["document_id"],
+                    "messages": [{"role": "user", "content": r["text"]}],
+                }
+                for r in (first, second, control)
+            ]
+        )
+    )
+    args = ("--profile", "studies/profile.json")
+    run(*args, "init")
+    report = run(*args, "import", str(path))
+    assert (report["summaries"], report["concepts"], report["subjects"]) == (2, 2, 1)
+    run(*args, "publish", "--vault", "StudyVault")
+    vault = root / "StudyVault/aclarai"
+    (reading,) = (
+        f.read_text()
+        for f in vault.glob("Summary-*.md")
+        if "Adaptive retries" in f.read_text().splitlines()[2]
+    )
+    assert "brief injected failures and sustained failures" in reading
+    assert len(set(re.findall(r"Chat-[a-f0-9]+\.md#turn-1", reading))) == 2
+    assert "differ" in next(vault.glob("Subject-*.md")).read_text()
 
 
 class Graph:
@@ -142,6 +278,7 @@ def exercise(backend, root):
             for cmd in ("deliver", "withdraw"):
                 assert run(cmd, *destination, "--approve", approval)["changed"]
                 assert not run(*local, "publish", "--vault", str(vault))["changed"]
+            compare_studies(run, root)
         assert file.read_bytes() == original
 
 

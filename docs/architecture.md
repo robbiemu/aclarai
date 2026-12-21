@@ -1,19 +1,22 @@
 # How aclarai builds a vault
 
-The installed `aclarai` command coordinates one source per workspace. A new workspace holds local exports. A reader workspace selects an existing Hindsight bank or Neo4j partition. The [package manifest](../components/src/aclarai/compatibility.json) records the exact versions and required functions for each capability. All packages in the 0.4.0 set share contract API 1.
+The installed `aclarai` command coordinates one source per workspace. A new workspace holds local exports. A reader workspace selects an existing Hindsight bank or Neo4j partition. The [package manifest](../components/src/aclarai/compatibility.json) records the exact versions and required functions for each capability. All packages in the 0.4.1 set share contract API 1.
 
 ## Local conversations
 
 1. The host reads only the selected files and calls `parse_chats`. The importer validates the selected branch or attributed transcript. It converts each conversation to an ordered `Document` with a `Passage` for each speaker turn. A digest of the format and source identity keeps filenames stable. The title and visible turns determine the revision.
 2. `summarize_chats` selects bounded passages with exact turn offsets, then counts recurring words and phrases across distinct conversations. Each `ChatDigest` binds its excerpts to one document. The result is an extractive reading aid. It neither calls a model nor writes claims into a graph.
-3. `render_chats` produces the index, transcripts, digests and shared topic pages as Markdown. Links address generated files and turn headings. The host stores complete snapshots, a current revision pointer and a preview. Imports are explicit. Omission never authorizes removal.
-4. Before `publish`, the host checks the preview against a fresh rendering. The publisher verifies the target against a private receipt, prepares the full set, and uses an exclusive directory move or atomic exchange. An interrupted run compares identities before proceeding. An edited or unowned folder blocks replacement. The old set stays in private state.
+3. `synthesize_chats` reads the original turns. It groups explicit terms and attributed statements, writes Tier 2 summaries of related findings and builds Tier 3 concept and subject pages. Each derived page has a stable identifier for its grouping and citations pinned to a revision and offsets. A developer may explicitly request a separate [model-assisted preview](chat-exports.md#optional-model-assisted-writing). No generated paragraph becomes new evidence.
+4. `render_chats` produces the linked Markdown collection. Links address generated files and turn headings. The host stores complete snapshots, a current revision pointer and a preview. Imports are explicit. Omission never authorizes removal.
+5. Before `publish`, the host checks the preview against a fresh rendering. The publisher verifies the target against a private receipt, prepares the full set, and uses an exclusive directory move or atomic exchange. An interrupted run compares identities before proceeding. An edited or unowned folder blocks replacement. The old set stays in private state.
 
 ## Optional readers
 
 The host uses a scoped `Knowledge` interface for inventory, candidate search, exact citation resolution and relationship questions. It checks capabilities before use. A complete empty answer differs from denied, stale, incomplete, unsupported or failed reads. There is no automatic provider discovery or cross-provider synchronization.
 
 An explicit reader workspace reconciles full inventories and rechecks evidence before advancing its checkpoint. Reasoning groups related source material and ties derived pages to citations. The editor can propose grouped local paragraph changes. An exact review digest and renewed checks are required to apply them. Notes stay local. A separate, optional Hindsight campaign can transmit eligible fact text only after operator approval.
+
+Each source keeps its own summary and exact checkpoint. After a full pass, `consolidate_references` builds shared concept and subject pages from the verified source groups. A derived observation can join sources without adding another independent finding. Native Pages retain their own identities. On new workspaces the publisher swaps the complete collection into scratch. Older workspaces keep their original links and a separate preview under private state.
 
 Hindsight additionally supports native Page verification, local evidence history and one-time reviewed delivery from generated-only scratch. Neo4j retains partitioned reads, independent writes for authorized applications and legacy graph helpers. Both readers can maintain scratch output. No follower automatically updates an external vault.
 
@@ -24,7 +27,7 @@ Hindsight additionally supports native Page verification, local evidence history
 | [aclarai](../components) | CLI, installation checks, workspace binding, imports, local checkpoints, reader reconciliation, approval, delivery and release coordination |
 | [aclarai-contracts](https://github.com/robbiemu/aclarai-contracts) | Scope, source revisions, passages, excerpts, evidence, decisions, queries and capability interfaces |
 | [aclarai-import](https://github.com/robbiemu/aclarai-import) | Chat validation, raw source attribution, selected branches and legacy import plugins |
-| [aclarai-reasoning](https://github.com/robbiemu/aclarai-reasoning) | Chat excerpts and topic selection, reader synthesis and evidence comparison |
+| [aclarai-reasoning](https://github.com/robbiemu/aclarai-reasoning) | Chat digests, Tier 2 summaries, Tier 3 concepts and subjects, evidence comparison and optional writing |
 | [aclarai-obsidian](https://github.com/robbiemu/aclarai-obsidian) | Markdown rendering, folder receipts, safe publication, edit journals and rollback |
 | [aclarai-editor](https://github.com/robbiemu/aclarai-editor) | In-memory transformations and proposals for local review in reader workspaces |
 | [aclarai-hindsight](https://github.com/robbiemu/aclarai-hindsight) | Optional scoped reader and evidence continuity. A separate administrator package supplies reviewed relationships. |
@@ -35,4 +38,4 @@ Hindsight additionally supports native Page verification, local evidence history
 
 The earlier service workflow converted transcripts into first-level notes, extracted claims, stored graph and vector data, and generated higher-level pages. [Issue 182](https://github.com/robbiemu/aclarai/issues/182) separated shared evidence contracts, optional readers and publication. After the split the packaged reader could publish derived pages, but the raw importer alone left an export user without a complete vault workflow.
 
-The current client connects the parser, extractive synthesis and publisher directly. It reuses the selected-branch parser, contracts, private preview checks and directory publication primitives. It does not run the old service pipeline, infer the truth of claims or reproduce every legacy note type. The root Python project, `shared/` and `services/` remain a separate development environment for existing deployments. See the [historical audit](architecture-audit.md) for that boundary and the [build guide](../release/README.md) for isolated tests.
+The current client connects the parser, reasoning library and publisher directly. Higher-tier documents can use attributed chat turns or verified reader facts without a mandatory extraction stage. It reuses the selected-branch parser, contracts, private preview checks and directory publication primitives. It does not run the old service pipeline, infer the truth of claims or reproduce every legacy note type. The root Python project, `shared/` and `services/` remain a separate development environment for existing deployments. See the [historical audit](architecture-audit.md) for that boundary and the [build guide](../release/README.md) for isolated tests.

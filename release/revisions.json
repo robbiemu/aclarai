@@ -14,11 +14,11 @@
     "wheel_sha256": "3fcaa60146cddf48887141b707816866335c63afe0547d194a604fcf57ca9443"
   },
   "aclarai-editor": {
-    "commit": "82d5069dfc1eaf8b29603a3046d51b21704fed38",
+    "commit": "0d77d443f6d95fea24782dd3d178f961a3bdfbfb",
     "repo": "aclarai-editor",
-    "sdist_sha256": "06286b85f31d634a026b830e4517e09fd4c471cf6d5f94d49469558047873151",
-    "version": "0.4.0",
-    "wheel_sha256": "7490c4a76cd090689bb5082f6324bbffb35fd1f66ffdd036b3d061a4822dc2f4"
+    "sdist_sha256": "5806db2fb6243b4bead194a11279baa753d8b0416630516a046e65cab7d1ff3c",
+    "version": "0.4.1",
+    "wheel_sha256": "a2ff2106d1e695ed5b4def01890a7114ce68aceadb81142d5108ff31bf7ffa8e"
   },
   "aclarai-hindsight": {
     "commit": "f53f05b0476ccbd429696a6e1223c997cc350d5e",
@@ -49,17 +49,17 @@
     "wheel_sha256": "0e51a10cadaa4c78214fd6aec022e81f149cb5453ae8f1494a17c7a9ea0e714e"
   },
   "aclarai-obsidian": {
-    "commit": "7a8b06320120260cc9c203310013408b4e08bed4",
+    "commit": "7566012d856cf8e5d3af96fde1765d5183ae8ce2",
     "repo": "aclarai-obsidian",
-    "sdist_sha256": "e98822e42e86a3e65d8d04141b715499354c7e824f385181705162ed8c98b992",
-    "version": "0.4.0",
-    "wheel_sha256": "dd1a93f2fc8d5c0acf30ba7ec9634b29d2a0ed952af879de72bf5732133c6c94"
+    "sdist_sha256": "e40f0151cf154512dfbe5a641bc8343790c69714b159668252cb203bd8f8d038",
+    "version": "0.4.1",
+    "wheel_sha256": "97773f2b50cd71bf20accc4991e2fe2f4f3d8b1e3094e19362ab6bba6c446a1a"
   },
   "aclarai-reasoning": {
-    "commit": "048198b0b256c6e448c9eb73ca555dd5c015a581",
+    "commit": "670fbf22aee825b1d65020ce8c8681a9e8a4f825",
     "repo": "aclarai-reasoning",
-    "sdist_sha256": "d760a054299610629840d90a37df411bbe19c39406786e8c49d0eee460eb42ff",
-    "version": "0.4.0",
-    "wheel_sha256": "6e30f5b2c996bfcc7808d62b4a538995ddad587cd9e7731bd4636bc99c3f1e1d"
+    "sdist_sha256": "714cb1a22fe6213cfe530318da2270665fe55abd6fe95ab1f615452c68e753e1",
+    "version": "0.4.1",
+    "wheel_sha256": "b9c7abbbe2ecbe4acff245f39890b9cd68b7c3d61ae5225b1a3ad70d057d1be6"
   }
 }

@@ -1,19 +1,19 @@
-# Install aclarai 0.4.0 offline
+# Install aclarai 0.4.1 offline
 
 The client turns exported conversations into a linked Markdown vault. It works on standard CPython 3.11–3.14 on macOS or Linux. Use a local filesystem with Unix permissions, hard links and exclusive directory renames and swaps. Obsidian is optional.
 
 ## Check the archive
 
-Obtain `aclarai-0.4.0-offline.zip` and the approved checksum for the exact build. Confirm the source revision and build provenance independently. Before extracting or running any file, compare the entire archive's SHA-256 with the trusted value. A checksum obtained only from the same untrusted download is insufficient.
+Obtain `aclarai-0.4.1-offline.zip` and the approved checksum for the exact build. Confirm the source revision and build provenance independently. Before extracting or running any file, compare the entire archive's SHA-256 with the trusted value. A checksum obtained only from the same untrusted download is insufficient.
 
 ```sh
-python3 -I -c 'import hashlib, sys; print(hashlib.file_digest(open(sys.argv[1], "rb"), "sha256").hexdigest())' aclarai-0.4.0-offline.zip
+python3 -I -c 'import hashlib, sys; print(hashlib.file_digest(open(sys.argv[1], "rb"), "sha256").hexdigest())' aclarai-0.4.1-offline.zip
 ```
 
 If the digest matches, extract into a fresh directory outside any vault or source checkout. The ZIP contains files at its root.
 
 ```sh
-python3 -I -m zipfile -e aclarai-0.4.0-offline.zip aclarai-kit
+python3 -I -m zipfile -e aclarai-0.4.1-offline.zip aclarai-kit
 cd aclarai-kit
 ```
 
@@ -40,7 +40,7 @@ aclarai publish --vault Vault
 
 Keep the environment and trial paths so you can return to them. Run `echo "$VIRTUAL_ENV"` for the active environment and `pwd` for the trial directory. In a later terminal, source the saved environment’s `bin/activate` file, then change into the trial directory.
 
-Look for `"connection": "local"`, two conversations, five turns and six pages. Open `Vault/aclarai/Index.md` and follow **rain garden** to compare the two chats. The index, digests, attributed transcripts and shared topics are ordinary Markdown. Excerpts and matching wording can miss context. Read the original turns before relying on a reply.
+Look for `"connection": "local"`, two conversations, five turns and eleven pages. Open `Vault/aclarai/Index.md` and choose **Rain garden** under **Summaries**. Follow the citations for the west lawn decision and the proposed drainage test. The subject links three concept pages. The collection also includes two digests, two transcripts and one shared topic. English wording and speaker cues can be misleading. Check the turns before acting.
 
 For your own conversations start again in a new directory with `aclarai init`. Skip `example`. Choose an unpacked UTF-8 ChatGPT-style text export with a selected branch, a simple JSON object with `id` and `messages` carrying `role` and `content`, or one `Name: message` per line in a text file. Arrays of conversations need stable IDs. Use `preview` before `import`. Inspect unsupported records before using `--skip-unsupported` and changed chats before using `--update`. Omitting a chat keeps its earlier copy.
 

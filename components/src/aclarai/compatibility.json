@@ -5,8 +5,8 @@
     "aclarai": {
       "repo": "aclarai",
       "path": "components",
-      "version": "0.4.0",
-      "tag": "v0.4.0",
+      "version": "0.4.1",
+      "tag": "v0.4.1",
       "module": "aclarai.cli",
       "callables": [
         "main"
@@ -29,8 +29,8 @@
     "aclarai-reasoning": {
       "repo": "aclarai-reasoning",
       "path": ".",
-      "version": "0.4.0",
-      "tag": "v0.4.0",
+      "version": "0.4.1",
+      "tag": "v0.4.1",
       "module": "aclarai_reasoning",
       "callables": [
         "synthesize",
@@ -38,19 +38,23 @@
         "observation_support",
         "compare",
         "risks",
-        "summarize_chats"
+        "summarize_chats",
+        "synthesize_chats",
+        "consolidate_references",
+        "write_chats"
       ]
     },
     "aclarai-obsidian": {
       "repo": "aclarai-obsidian",
       "path": ".",
-      "version": "0.4.0",
-      "tag": "v0.4.0",
+      "version": "0.4.1",
+      "tag": "v0.4.1",
       "module": "aclarai_obsidian",
       "callables": [
         "Publisher",
         "render_chats",
-        "publish_chats"
+        "publish_chats",
+        "publish_library"
       ]
     },
     "aclarai-hindsight": {
@@ -99,8 +103,8 @@
     "aclarai-editor": {
       "repo": "aclarai-editor",
       "path": ".",
-      "version": "0.4.0",
-      "tag": "v0.4.0",
+      "version": "0.4.1",
+      "tag": "v0.4.1",
       "module": "aclarai_editor",
       "callables": [
         "plan_edits"

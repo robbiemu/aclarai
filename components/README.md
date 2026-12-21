@@ -1,10 +1,10 @@
-# aclarai 0.4.0
+# aclarai 0.4.1
 
-Turn exported AI conversations into a Markdown vault you can browse by topic. Follow an excerpt back to the original speaker and turn. Import later exports to add chats and refresh the links. Everything in the default workflow runs locally without a model, database, account or memory service.
+Turn exported AI conversations into a Markdown vault. Read a project summary, see how concepts fit together under a subject and trace each point to the original speaker. Import later exports to update the same collection. The default workflow runs locally without a model, database, account or memory service.
 
 ## Start with a local export
 
-Use standard CPython 3.11–3.14 on macOS or Linux. Work outside any vault, on a local filesystem with private permissions, hard links and atomic directory swaps. Obsidian is optional. For this beta candidate, verify the SHA-256 of `aclarai-0.4.0-offline.zip` against a trusted build record before extracting it. From the extracted kit, run the following commands.
+Use standard CPython 3.11–3.14 on macOS or Linux. Work outside any vault, on a local filesystem with private permissions, hard links and atomic directory swaps. Obsidian is optional. For this beta candidate, verify the SHA-256 of `aclarai-0.4.1-offline.zip` against a trusted build record before extracting it. From the extracted kit, run the following commands.
 
 ```sh
 python3 -I -B verify.py
@@ -23,7 +23,7 @@ aclarai import garden-example.json
 aclarai publish --vault Vault
 ```
 
-Look for `"connection": "local"`. Missing optional readers are expected. Open `Vault/aclarai/Index.md`. Two conversations about a school garden produce two transcripts, two digests, a **rain garden** topic and the index. A topic links conversations by recurring wording. The quoted replies may be wrong or incomplete. Check each linked turn.
+Look for `"connection": "local"`. Missing optional readers are expected. Open `Vault/aclarai/Index.md` and select **Rain garden** under **Summaries**. The user chose the west lawn. The assistant proposed a drainage test, and the chats give no result. Open the **Rain garden** subject for links to all three concepts. The eleven files include this summary and subject, three concepts, two transcripts, two digests, a shared topic and the index. Local English rules can miss connections or draw the wrong conclusion. Follow the numbered citations to check the turns.
 
 `init` creates `.aclarai/profile.json`, `.aclarai/state/` and `.aclarai/scratch/`. It refuses an existing workspace. For your own files, use another new directory and run `aclarai init` there. Skip `example` and select your export.
 
@@ -34,16 +34,20 @@ Look for `"connection": "local"`. Missing optional readers are expected. Open `V
 
 Keep the entire workspace private. It holds text, snapshots, previews, receipts and previous output. Vault sync can share transcripts. There is no automatic pruning. Files are processed in memory. See the [project documentation](https://github.com/robbiemu/aclarai) for the complete format and recovery guide.
 
+### How writing works
+
+Import prepares summaries (Tier 2), then concept and subject pages (Tier 3) where there is enough material. Neither the chat importer nor the reader requires Claimify for this step. Very short exchanges may have no higher tiers. You can keep the local version or explicitly request an additional paragraph per page through the Python function `aclarai.synthesis.prepare_draft`. A supplied writer sees source excerpts and can incur costs. Check its privacy policy. Inspect the separate preview and use `publish --vault Vault --draft DIGEST` with its exact approval value only after checking the result. Omitting the flag selects local writing.
+
 ## Choose optional features
 
-Install **one** requirements file in place of `default.txt` in the kit instructions. The corresponding pip extras below apply to the matching 0.4.0 wheel set. Keep each workspace on one source. Installing extra packages leaves `aclarai init` in local chat mode.
+Install **one** requirements file in place of `default.txt` in the kit instructions. The corresponding pip extras below apply to the matching 0.4.1 wheel set. Keep each workspace on one source. Installing extra packages leaves `aclarai init` in local chat mode.
 
 | Kit file | Matching package | Additional use |
 | --- | --- | --- |
-| `hindsight.txt` | `aclarai[hindsight]==0.4.0` | Read an existing authorized memory bank |
-| `neo4j.txt` | `aclarai[neo4j]==0.4.0` | Read an initialized graph partition |
-| `extraction.txt` | `aclarai[extraction]==0.4.0` | Extract candidates through the Python API |
-| `full.txt` | `aclarai[full]==0.4.0` | All three client features |
+| `hindsight.txt` | `aclarai[hindsight]==0.4.1` | Read an existing authorized memory bank |
+| `neo4j.txt` | `aclarai[neo4j]==0.4.1` | Read an initialized graph partition |
+| `extraction.txt` | `aclarai[extraction]==0.4.1` | Extract candidates through the Python API |
+| `full.txt` | `aclarai[full]==0.4.1` | All three client features |
 
 The optional Python function `aclarai.raw.import_source` returns a document with source spans for raw graph inputs. Install extraction and inject an explicit completion configuration for candidates. A supplied model may transmit data or incur charges. See [Claimify](https://github.com/robbiemu/aclarai_claimify). No graph writes or model calls run automatically. Existing memory bypasses extraction. Optimization and server administration are separate.
 
@@ -112,14 +116,14 @@ aclarai status
 aclarai review
 ```
 
-Inspect `phase` and `holds` in the status output after each pass. The command can succeed while individual items remain held. Run `aclarai resume --batch 10` to continue after checking them. Open the generated pages under `.aclarai/scratch/Aclarai Generated/ref-*.md`. An empty `review` list is normal when paragraph proposals are disabled.
+Inspect `phase` and `holds` in the status output after each pass. The command can succeed while individual items remain held. Run `aclarai resume --batch 10` to continue after checking them. Once a scan with evidence has settled, [find the combined reader pages](#where-to-find-the-reader-pages). An empty `review` list is normal when paragraph proposals are disabled.
 
 For foreground updates run `aclarai follow --interval 10 --batch 10`. Use `aclarai stop` in another terminal in the same directory and environment to pause. Restart a paused follower with `aclarai resume --follow --interval 10 --batch 10`.
 
 Backfill runs to settlement by default. Use `--cycles 1` for a single bounded
 pass or `--follow` for immediate polling after catch-up. Stop sets a durable
 flag. Resume clears it and reconciles the full scope. SIGINT and SIGTERM also
-request a stop. Each `--batch` slot covers one attempted source neighborhood or verified Page, including a failed attempt. A held item waits while the rest of that inventory gets a turn, including across restarts. The limit excludes inventory scans, final history verification and local editorial planning.
+request a stop. Each `--batch` slot covers one attempted source neighborhood or verified Page, including a failed attempt. A held item waits while the rest of that inventory gets a turn, including across restarts. The limit excludes inventory scans, final history verification, assembly of the combined collection and local editorial planning.
 A cycle records its start before reading, compares two complete inventories,
 checks evidence before publishing, then reconciles again before advancing its
 content checkpoint. Full overlap deliberately avoids ordering by client clocks.
@@ -151,6 +155,12 @@ unchanged annotated spans. Restore a renamed target at its original path before
 rollback, or reconcile it manually from the private journal. Deletion is always
 a separate human decision. The host leaves last-good files in place.
 
+### Where to find the reader pages
+
+After a complete, settled scan, check `aclarai status`. A new reader keeps individual checkpoints in private state and publishes the combined collection in `Aclarai Generated/` under scratch. An older reader keeps its original file layout and places the combined copy at the `library` path under private state, usually `.aclarai/state/previews/<digest>/`. A hold can leave the last successful view in place. Read the status before trusting its freshness.
+
+A source summary explains the evidence and its limits. Concept and subject pages bring related summaries together. When an observation points to two facts, those same facts count once each. Check the original citations in case similar names conceal different meanings.
+
 ## Delivery to an existing vault
 
 **Hindsight only.** Use an existing Obsidian vault with a physical `.obsidian` directory. Set `PROFILE` to the absolute profile path, `VAULT` to the absolute destination and `APPROVAL` to the digest returned by the plan after you review it.
@@ -163,7 +173,10 @@ tags and restricted reader at initialization. If you stopped a follower, wait fo
 Keep editors, other
 writers and sync paused during delivery and verification. The destination
 and private state must share a filesystem supporting exclusive directory
-renames. Use a physical absolute vault path and a new folder.
+renames. Use a physical absolute vault path. The selected folder must be
+absent, even if you have an empty folder ready. Each workspace can approve
+one delivery. Withdrawal retains its receipt. For a different set of files,
+keep the original workspace intact and prepare a new one.
 
 ```sh
 aclarai --profile "$PROFILE" delivery-plan --vault "$VAULT" --folder Hindsight/Generated
@@ -212,10 +225,10 @@ After restoring a stopped workspace, run `aclarai status --verify-history` to va
 Keep the private 0700 state directory on the same filesystem as scratch.
 The progress file, staged output receipts, edit backups and any campaign
 ledger are sensitive. Never publish them. A process interrupted after writing
-a reference can adopt the same byte digest on restart. The host preflights
-the neighborhood, then replaces each file atomically. Other readers can see
-a transient mix of revisions during a crash. Resume before relying on the
-result. Human edits use a write-ahead group journal. An incomplete write is
+a reference can adopt the same byte digest on restart. The host checks each group before writing its individual checkpoints.
+In an older workspace these are visible in scratch. A crash can leave a mix
+of revisions there. Resume before relying on them. In a new workspace the
+combined collection is swapped into scratch as a complete folder. Human edits use a write-ahead group journal. An incomplete write is
 compensated only over exact known bytes. A completed one is adopted. Preserve
 the journal and resolve unexpected changes manually. Keep other writers idle
 during replacement.

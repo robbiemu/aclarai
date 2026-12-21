@@ -99,7 +99,12 @@ def test_tutorial_offline_repeats_and_keeps_manual_work(run, tmp_path):
     assert run("preview", source)["new"] == 2
     assert files(root) == before
     imported = run("import", source)
-    assert (imported["turns"], imported["pages"], imported["topics"]) == (5, 6, 1)
+    assert (imported["turns"], imported["pages"], imported["topics"]) == (5, 11, 1)
+    assert (imported["summaries"], imported["concepts"], imported["subjects"]) == (
+        1,
+        3,
+        1,
+    )
     assert (root / imported["preview"]).is_file()
     assert run("review")["preview"] == imported["preview"]
     before = files(root)

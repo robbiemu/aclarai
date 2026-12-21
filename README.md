@@ -1,6 +1,6 @@
 # aclarai
 
-**Turn your exported AI chats into a linked Markdown vault.** If you remember discussing a decision but have forgotten which chat it was in, start with a topic, compare the exchanges and follow a quote back to the turn where you made the decision. Open the files in Obsidian or any Markdown reader.
+**Turn your exported AI chats into a linked Markdown vault.** When a project spans dozens of conversations, it can be hard to remember what you decided, why you chose it and which questions are still open. Start with a subject, read a summary across chats and follow a citation back to the original speaker and turn. Open the files in Obsidian or any Markdown reader.
 
 aclarai runs locally on the files you choose. The default install needs no account, model, API key, database or running service. Already keep your work in a memory system? [Read an existing Hindsight bank](#use-an-existing-memory-bank) in a separate workspace.
 
@@ -8,7 +8,7 @@ aclarai runs locally on the files you choose. The default install needs no accou
 
 Use standard CPython 3.11–3.14 on macOS or Linux with a local filesystem that supports private permissions and atomic directory swaps. Work outside a vault or synced folder. Obsidian is optional.
 
-This branch prepares the **0.4.0 beta candidate**. Use the matching `aclarai-0.4.0-offline.zip` from a trusted build. Check its [SHA-256 before extracting](release/OFFLINE.md), then start in the extracted directory. If you are building from source, follow the [maintainer guide](release/README.md).
+This branch prepares the **0.4.1 beta candidate**. Use the matching `aclarai-0.4.1-offline.zip` from a trusted build. Check its [SHA-256 before extracting](release/OFFLINE.md), then start in the extracted directory. If you are building from source, follow the [maintainer guide](release/README.md).
 
 ```sh
 python3 -I -B verify.py
@@ -32,17 +32,15 @@ aclarai import garden-example.json
 aclarai publish --vault Vault
 ```
 
-`doctor` should report `"connection": "local"`. The preview counts two new conversations. Import selects five visible turns and writes a private preview. Publication creates six Markdown files. Open **`Vault/aclarai/Index.md`** and follow **rain garden**. The topic page brings together passages like these, each linked to its transcript.
+Look for `"connection": "local"` and two new conversations. Import reads five visible turns. Publication creates eleven Markdown files. Open **`Vault/aclarai/Index.md`** and choose **Rain garden** under **Summaries**. Two parts of the summary read as follows.
 
-> **Choosing a site · user · Turn 3**
+> The user chose the west lawn because it is clear of the footpath.
 >
-> We chose the west lawn because it is clear of the footpath.
->
-> **Testing drainage · assistant · Turn 2**
->
-> Measure how far the water level drops in one hour.
+> To check drainage, the assistant suggested measuring how far the water level drops in one hour and recording the soil conditions.
 
-A suggestion and a decision can share a topic. The speaker labels and original exchanges let you judge what happened. The digests select passages from the chats. They can miss context and cannot verify an AI answer.
+The site is settled. Drainage is still an open question. Follow the numbered links to check both exchanges, then open the **Rain garden** subject to see how **West lawn** and **Drainage** fit together. The **Drainage** concept page collects the proposed steps and their sources.
+
+The local writer uses English wording and speaker labels. It can miss context, group unrelated passages or mistake a suggestion for a result. Check the sources before relying on a conclusion. Short exchanges may produce only a transcript and digest.
 
 ## Keep your own vault current
 
@@ -66,7 +64,7 @@ Repeat with a new export. Unchanged chats are reused. Review revisions before `a
 
 If you already have an authorized Hindsight reader, install `requirements/hindsight.txt` in place of `default.txt` in a fresh environment. For delivery, follow the [reader setup](components/README.md#read-an-existing-hindsight-bank) in a separate, empty directory and use `aclarai init --backend hindsight --no-incorporation`. A restricted reader supplies facts, observations and optionally verified Pages. Keep the token in a private file. Run `aclarai doctor --offline` before connecting.
 
-After checking access and building linked notes in scratch, approve a [one-time delivery](components/README.md#delivery-to-an-existing-vault) to an existing Obsidian vault. Choose a separate folder such as `Hindsight/Generated` to keep the `aclarai/` chat folder intact. Following a bank updates scratch only. Existing Hindsight profiles still select Hindsight when the extra is installed.
+A complete scan brings related findings together on concept and subject pages. Inspect the scratch copy and its evidence, then approve a [one-time delivery](components/README.md#delivery-to-an-existing-vault) to an existing Obsidian vault. Choose a separate folder such as `Hindsight/Generated` to keep the `aclarai/` chat folder intact. Following a bank updates scratch only. Existing Hindsight profiles still select Hindsight when the extra is installed.
 
 | Optional installation | What it adds |
 | --- | --- |
@@ -75,7 +73,7 @@ After checking access and building linked notes in scratch, approve a [one-time 
 | `extraction.txt` | Use the Claimify Python API with an explicitly supplied completion model |
 | `full.txt` | All three client options, still one source per workspace |
 
-No client option installs a server. The chat workflow makes no paid requests. Check the [separate spending controls](components/SPENDING.md) before considering external processing of Hindsight facts. A supplied completion model can also have its own costs and data policy.
+No client option installs a server. The default chat workflow makes no paid requests. An [optional writing API](docs/chat-exports.md#optional-model-assisted-writing) lets developers supply a model for an extra review pass. Check the [separate spending controls](components/SPENDING.md) before considering external processing of Hindsight facts. A supplied completion model can also have its own costs and data policy.
 
 ## Project guides
 

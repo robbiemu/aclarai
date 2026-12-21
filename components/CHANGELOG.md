@@ -1,5 +1,11 @@
 # aclarai changelog
 
+## 0.4.1 · Restored higher-tier documentation
+
+- Import and review now include summary, concept and subject pages with citations to turns. Rebuild an intact 0.4.0 preview with `review` before publishing.
+- Add `aclarai.synthesis.prepare_draft` and `publish --draft` for an optional reviewed writing pass.
+- Connect reader summaries through shared concept and subject pages. Preserve existing scratch references, original delivery receipts and one-time approval.
+
 ## 0.4.0 · Chat exports to a maintained vault
 
 - Initialize a local chat workspace and import ChatGPT-style text exports, simple message JSON or attributed transcripts. Preview unsupported records and explicitly accept revisions.

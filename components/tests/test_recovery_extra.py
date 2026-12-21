@@ -396,6 +396,7 @@ def test_stock_rename_holds_withdrawal_and_verified_recovery(tmp_path):
         renamed = replace(STOCK, title="Telemetry", revision="r2")
         reader.current = replace(reader.current, pages=(renamed,), cursor="renamed")
         cosmetic = ws.cycle(reader, 5)
+        assert cosmetic["phase"] == "settled" and not cosmetic["holds"]
         assert cosmetic["processed"] == 0
         assert cosmetic["checkpoint"] == initial["checkpoint"]
         assert ws.review() == [review]

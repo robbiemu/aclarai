@@ -1,5 +1,12 @@
 # aclarai release history
 
+## 0.4.1 · Restored higher-tier documentation
+
+- Read linked Tier 2 summaries and Tier 3 concepts and subjects in the default chat vault. The [two-chat walkthrough](README.md#try-two-conversations) shows the difference between a decision and a proposed test.
+- Combine related reader groups while preserving original citations and reviewed delivery. [Upgrade existing collections](docs/migration.md) without moving old references.
+- Add an optional, explicitly supplied writer with a separate preview. The default still works offline without Claimify or a reader.
+- Coordinate the host, reasoning, Obsidian and editor at 0.4.1. Keep the other six distributions at 0.4.0 and contract API 1.
+
 ## 0.4.0 · Distribution candidate
 
 - Restore the full export-to-vault journey as the default installation. Try `aclarai example` and review the [supported formats](docs/chat-exports.md).

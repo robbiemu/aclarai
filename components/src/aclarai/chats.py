@@ -11,7 +11,7 @@ import stat
 from contextlib import contextmanager
 from pathlib import Path
 
-from aclarai_contracts import ChatDigest, Document, from_dict
+from aclarai_contracts import ChatDigest, Document, Page, from_dict
 from aclarai_obsidian import atomic_file, canonical, digest
 
 from .profile import Profile, component, in_vault, private_directory, within
@@ -212,17 +212,21 @@ def _import(p, head, documents, hashes, unsupported, preview, pages) -> str:
     return key
 
 
-def _render(
-    documents: dict[str, Document],
-) -> tuple[tuple[ChatDigest, ...], str, dict[str, bytes]]:
-    reason = component("reasoning", "summarize_chats")
-    renderer = component("obsidian", "render_chats", "publish_chats")
-    chats = reason.summarize_chats(tuple(documents.values()))
-    pages = renderer.render_chats(chats)
-    key = fingerprint(
+def _preview_key(pages: dict[str, bytes]) -> str:
+    return fingerprint(
         {n: hashlib.sha256(data).hexdigest() for n, data in pages.items()}
     )
-    return chats, key, pages
+
+
+def _render(
+    documents: dict[str, Document],
+) -> tuple[tuple[ChatDigest, ...], tuple[Page, ...], str, dict[str, bytes]]:
+    reason = component("reasoning", "summarize_chats", "synthesize_chats")
+    renderer = component("obsidian", "render_chats", "publish_chats")
+    chats = reason.summarize_chats(tuple(documents.values()))
+    library = reason.synthesize_chats(chats)
+    pages = renderer.render_chats(chats, library=library)
+    return chats, library, _preview_key(pages), pages
 
 
 def run(p: Profile, args) -> dict:
@@ -270,9 +274,31 @@ def run(p: Profile, args) -> dict:
                 "conversations": 0,
                 "next": "Run aclarai import FILE. For the sample use aclarai import garden-example.json.",
             }
-        chats, key, pages = _render(current)
+        chats, library, key, pages = _render(current)
         if cmd == "import" and (report["new"] or report["revised"]):
             head = _import(p, head, current, hashes, unsupported, key, pages)
+        elif library and not os.path.lexists(p.vault / "previews" / key):
+            # Upgrade a verified 0.4.0 preview without touching its files or
+            # replacing the user's published copy. Never repair an edited preview.
+            legacy = component("obsidian", "render_chats").render_chats(chats)
+            old = _preview_key(legacy)
+            if not os.path.lexists(p.vault / "previews" / old):
+                raise Held("missing collection preview, restore from backup")
+            _review_copy(p.vault, old, legacy, create=False)
+            if cmd == "status":
+                return {
+                    "phase": "upgrade_available",
+                    "revision": head,
+                    "conversations": len(current),
+                    "pages": len(legacy),
+                    "preview": f"scratch/previews/{old}/Index.md",
+                    "next": "Run aclarai review to prepare summaries, concepts and subjects.",
+                }
+            if cmd == "publish":
+                raise Held(
+                    "run aclarai review before publishing the upgraded collection"
+                )
+            _review_copy(p.vault, key, pages, create=True)
         else:
             _review_copy(p.vault, key, pages, create=False)
         report.update(
@@ -280,11 +306,23 @@ def run(p: Profile, args) -> dict:
             conversations=len(current),
             turns=sum(len(doc.passages) for doc in current.values()),
             pages=len(pages),
+            summaries=sum(x.kind == "synthesis" for x in library),
+            concepts=sum(x.kind == "concept" for x in library),
+            subjects=sum(x.kind == "subject" for x in library),
             topics=sum(name.startswith("Topic-") for name in pages),
             revision=head,
             preview=f"scratch/previews/{key}/Index.md",
         )
         if cmd == "publish":
+            if args.draft is not None:
+                from .synthesis import reviewed_draft
+
+                if not head:
+                    raise Held("no current chat collection")
+                library = reviewed_draft(p, args.draft, head, key, chats, library)
+                report.update(
+                    preview=f"scratch/previews/{args.draft}/Index.md", draft=args.draft
+                )
             vault = Path(args.vault).absolute()
             if in_vault(vault.parent):
                 raise Held("select the vault root instead of a folder inside it")
@@ -292,7 +330,9 @@ def run(p: Profile, args) -> dict:
                 raise Held("keep the output vault separate from scratch and state")
             publisher = component("obsidian", "publish_chats")
             report.update(
-                publisher.publish_chats(vault, chats, p.state, dry_run=args.dry_run)
+                publisher.publish_chats(
+                    vault, chats, p.state, dry_run=args.dry_run, library=library
+                )
             )
         else:
             report["next"] = (

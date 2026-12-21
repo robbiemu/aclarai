@@ -3,15 +3,24 @@
 from __future__ import annotations
 
 import fcntl
+import json
 import os
 import re
 import stat
 from collections import Counter
 from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 
 from aclarai_contracts import Page
-from aclarai_obsidian import GENERATED, atomic_file, delivery, digest, render
+from aclarai_obsidian import (
+    GENERATED,
+    atomic_file,
+    delivery,
+    digest,
+    publish_library,
+    render,
+)
 
 from .profile import Profile, intact, private_directory, within
 from .workflow import Held, Workspace, check_scratch, revision, scan, token, work
@@ -107,17 +116,43 @@ def _settled(space: Workspace) -> None:
         raise Held("settle the isolated workspace and resolve holds first")
 
 
+def _checkpoint_title(path: Path) -> str:
+    """Read only the original display name. The caller checks all bytes and the receipt."""
+    with os.fdopen(
+        os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb"
+    ) as stream:
+        meta = os.fstat(stream.fileno())
+        if (
+            not stat.S_ISREG(meta.st_mode)
+            or meta.st_uid != os.getuid()
+            or meta.st_nlink != 1
+        ):
+            raise Held("unsafe stock reference")
+        stream.readline(8)
+        stream.readline(90)
+        field = stream.readline(65536)
+        if not field.startswith(b"title: ") or not field.endswith(b"\n"):
+            raise Held("unrecognized stock reference")
+        title = json.loads(field[7:])
+        if not isinstance(title, str):
+            raise Held("invalid stock title")
+        return title
+
+
 def _pages(
-    space: Workspace, inventory, readings: dict[str, str]
+    space: Workspace, inventory, readings: dict[str, str], *, tasks=None, scratch=False
 ) -> tuple[dict[str, bytes], dict[str, int]]:
-    source = space.p.vault / GENERATED
+    private = space.data.get("private_references", False)
+    root = space.state if private else space.p.vault
+    source = root / ("references" if private else GENERATED)
     if (
         source.resolve() != source
         or not source.is_dir()
-        or not source.is_relative_to(space.p.vault)
+        or not source.is_relative_to(root)
     ):
         raise Held("unsafe generated directory")
-    tasks = dict(work(inventory))
+    if tasks is None:
+        tasks = dict(work(inventory))
     completed = space.data["completed"]
     if (
         not tasks
@@ -125,17 +160,27 @@ def _pages(
         or not readings.keys() <= tasks.keys()
     ):
         raise Held("incomplete or obsolete output set")
-    counts: Counter[str] = Counter()
-    result: dict[str, bytes] = {}
+    groups = []
+    originals = []
+    expected = set()
     for key, payload in tasks.items():
         entry = completed[key]
         if entry["revision"] != revision(payload):
             raise Held("stale output revision")
-        local = space.references(key, payload)
+        local = space.references(key, payload, resolve_links=False)
         hashes = {}
-        for page in local:
+        for page in space.link_pages(local):
             name, data = render(space.p.scope, page)
+            # A provider rename leaves the inventory fingerprint and stored
+            # display title alone. Check the exact bytes of that version.
+            if page.origin == "stock" and entry["files"].get(name[:-3]) != digest(
+                data.decode()
+            ):
+                page = replace(page, title=_checkpoint_title(source / name))
+                local = (page,)
+                name, data = render(space.p.scope, page)
             hashes[name[:-3]] = digest(data.decode())
+            expected.add(name)
             if not intact(source / name, data):
                 raise Held("local generated page changed")
         if hashes != entry["files"] or len(hashes) != len(local):
@@ -143,23 +188,82 @@ def _pages(
         selected = local
         if key in readings:
             selected = space.references(
-                key, payload, model=lambda _, value=readings[key]: value
+                key,
+                payload,
+                model=lambda _, value=readings[key]: value,
+                resolve_links=False,
             )
             if [(p.id, p.kind, p.citations, p.tags) for p in selected] != [
                 (p.id, p.kind, p.citations, p.tags) for p in local
             ]:
                 raise Held("reading changed page provenance")
-        references = {stem + ".md" for stem in hashes}
-        for page in selected:
-            name, data = render(space.p.scope, page)
-            _links(page, references)
-            if name in result:
-                raise Held("colliding generated pages")
-            result[name] = data
-            counts[page.kind] += 1
-    if {item.name for item in source.iterdir()} != result.keys():
+        if not scratch:
+            # Source bodies (including stock Pages) may only refer to their
+            # original neighborhood. Only consolidation may join groups.
+            targets = {stem + ".md" for stem in hashes}
+            for page in space.link_pages(selected):
+                _links(page, targets)
+        originals.append(local)
+        groups.append(selected)
+    if {item.name for item in source.iterdir()} != expected:
         raise Held("unexpected file in generated directory")
-    return result, dict(counts)
+
+    def assemble(items):
+        library = space.reason.consolidate_references(inventory.evidence, tuple(items))
+        pages = space.link_pages(library)
+        output = dict(render(space.p.scope, page) for page in pages)
+        if len(pages) != len(output):
+            raise Held("colliding generated pages")
+        if not scratch:
+            targets = set(output)
+            for page in pages:
+                _links(page, targets)
+        return output, dict(Counter(page.kind for page in pages))
+
+    result, counts = assemble(groups)
+    if not scratch:
+        initial = assemble(originals)[0] if readings else result
+        if private:
+            if (
+                publish_library(space.p.vault, initial, space.state, dry_run=True)[
+                    "action"
+                ]
+                != "unchanged"
+            ):
+                raise Held("settle the local library before delivery")
+        elif space.data.get("library"):
+            _review_copy(space.state, _library_key(initial), initial, create=False)
+    return result, counts
+
+
+def _library_key(pages):
+    return digest(
+        "".join(name + digest(pages[name].decode()) for name in sorted(pages))
+    )
+
+
+def verify_library(space: Workspace, inventory) -> None:
+    """Do not apply approved links to a missing, stale or edited scratch view."""
+    pages, _ = _pages(space, inventory, {}, scratch=True)
+    if (
+        publish_library(space.p.vault, pages, space.state, dry_run=True)["action"]
+        != "unchanged"
+    ):
+        raise Held("reader collection changed since review")
+
+
+def refresh_library(space: Workspace, inventory, tasks) -> None:
+    """Replace only a fully reconciled view. Keep old scratch links and receipts valid."""
+    pages, _ = _pages(space, inventory, {}, tasks=tasks, scratch=True)
+    if space.data.get("private_references"):
+        publish_library(space.p.vault, pages, space.state)
+        space.data["library"] = GENERATED
+    else:
+        # Earlier releases used the visible directory for checkpoints. Never
+        # take it over or move a reference that may have incoming editor links.
+        key = _library_key(pages)
+        _review_copy(space.state, key, pages, create=True)
+        space.data["library"] = "previews/" + key
 
 
 def _private(path: Path, *, create: bool) -> None:

@@ -64,6 +64,8 @@ class _Sweep(TypedDict):
 
 
 class _Progress(TypedDict):
+    private_references: NotRequired[bool]
+    library: NotRequired[str]
     sweep: NotRequired[_Sweep]
     identity: str
     completed: dict[str, _Publication]
@@ -284,7 +286,9 @@ class Workspace:
     def __init__(self, profile: Profile) -> None:
         self.p = profile
         component("obsidian", "Publisher")
-        self.reason = component("reasoning", "synthesize", "originals")
+        self.reason = component(
+            "reasoning", "synthesize", "originals", "consolidate_references"
+        )
         self.editor = (
             component("editor", "plan_edits") if profile.incorporation else None
         )
@@ -302,7 +306,12 @@ class Workspace:
             fcntl.flock(self.lock, fcntl.LOCK_EX)
             self.data = self.read()
             check_scratch(self.p, bind=True)
-            self.pub = Publisher(self.p.vault, self.state, self.p.scope)
+            self.pub = Publisher(
+                self.p.vault,
+                self.state,
+                self.p.scope,
+                private_references=self.data.get("private_references", False),
+            )
             self.reconcile_journal()
             return self
         except BaseException:
@@ -326,6 +335,7 @@ class Workspace:
                 raise Held("evidence checkpoint mismatch")
             return data
         return {
+            "private_references": True,
             "identity": identity,
             "completed": {},
             "holds": {},
@@ -379,6 +389,8 @@ class Workspace:
             "completed": len(d["completed"]),
             "pending": list(d["pending"]),
         }
+        if "library" in d:
+            summary["library"] = d["library"]
         if verify_history:
             heads = d.get("lineage", {})
             for source, row in heads.items():
@@ -413,7 +425,7 @@ class Workspace:
         return True
 
     def references(
-        self, key: str, payload: _Payload, *, model=None
+        self, key: str, payload: _Payload, *, model=None, resolve_links: bool = True
     ) -> tuple[Page, ...]:
         """Rebuild a complete group from cited evidence, without reading any notes."""
         pages: tuple[Page, ...]
@@ -435,6 +447,17 @@ class Workspace:
         )
         if len(names) != len(pages) or any(not set(p.citations) <= refs for p in pages):
             raise Held("unresolved generated reference")
+
+        if not resolve_links:
+            return pages
+        return self.link_pages(pages)
+
+    def link_pages(self, pages: tuple[Page, ...]) -> tuple[Page, ...]:
+        names: dict[str, str] = {
+            p.id: basename(self.p.scope, p) for p in pages if p.origin == "derived"
+        }
+        if len(names) != sum(p.origin == "derived" for p in pages):
+            raise Held("duplicate generated library page")
 
         def resolve(m: re.Match[str]) -> str:
             if m[1] not in names:
@@ -499,7 +522,9 @@ class Workspace:
             if key.startswith("source/") and key not in d["holds"]:
                 links.update(value["links"])
         pending = {}
-        if self.editor:
+        # Private checkpoints may have advanced while the visible collection
+        # remains at its last complete revision. Never offer links into it then.
+        if self.editor and not (d.get("private_references") and d["holds"]):
             result = self.editor.plan_edits(inv.evidence, self.pub.passages(), links)
             if result.status != Status.COMPLETE:
                 d["holds"]["editor"] = result.reason
@@ -760,6 +785,13 @@ class Workspace:
                         and token(scan(provider, self.p.scope)) != version
                     ):
                         raise Held("changed during evidence reconciliation")
+                if not d["holds"] and tasks:
+                    from .publication import refresh_library
+
+                    try:
+                        refresh_library(self, inv, tasks)
+                    except (Conflict, Held) as exc:
+                        d["holds"]["library"] = str(exc)
                 self._plan(inv)
                 if heads is not None:
                     self._commit_lineage(version, heads)
@@ -909,6 +941,12 @@ class Workspace:
                 not self._current(entry) for entry in self.data["completed"].values()
             ):
                 return False
+            if self.data.get("private_references"):
+                from .publication import verify_library
+
+                if self.data["phase"] != "settled" or self.data["holds"]:
+                    return False
+                verify_library(self, inv)
             # Reconsider the whole current note context, including newly added guards.
             self._plan(inv)
             return group.id in self.data["pending"]

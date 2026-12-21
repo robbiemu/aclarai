@@ -8,9 +8,9 @@ version = "0.1.0"
 requires-python = ">=3.11"
 description = "Core processing engine for aclarai, including agentic capabilities."
 dependencies = [
-    "aclarai-editor==0.4.0",
+    "aclarai-editor==0.4.1",
     "aclarai-neo4j==0.4.0",
-    "aclarai-reasoning[prompts]==0.4.0",
+    "aclarai-reasoning[prompts]==0.4.1",
     "aclarai-shared",
     "llama-index-core>=0.12.0",
     "tenacity>=8.0",

@@ -2,7 +2,7 @@
 
 ## Work with your conversations
 
-- [Install and try the school garden example](../README.md#try-two-conversations) to see a topic connect two chats.
+- [Install and try the school garden example](../README.md#try-two-conversations) to see how one summary separates a decision from a proposed test.
 - [Choose an export, update your collection and recover a held publish](chat-exports.md).
 - [Check and install an offline kit](../release/OFFLINE.md), including the optional profiles.
 

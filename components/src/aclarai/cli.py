@@ -228,6 +228,11 @@ def main() -> int:
     publish.add_argument(
         "--dry-run", action="store_true", help="check the target without writing"
     )
+    publish.add_argument(
+        "--draft",
+        metavar="APPROVAL",
+        help="publish the exact reviewed model draft for this chat revision",
+    )
     commands.add_parser(
         "status", help="inspect the local collection or reader checkpoint"
     ).add_argument(

@@ -1,8 +1,8 @@
 # Upgrade and rollback
 
-## Choose the matching 0.4.0 installation
+## Choose the matching 0.4.1 installation
 
-Use a fresh environment and the [verified kit](../release/OFFLINE.md). All ten distributions in the coordinated set now use **0.4.0** and contract API 1. The new number avoids reusing the 0.3.0 label for two different source lines. The unmerged incremental Hindsight work is outside this candidate. Readers still reconcile full authorized inventories.
+Use a fresh environment and the [verified kit](../release/OFFLINE.md). The host, reasoning, Obsidian and editor packages use **0.4.1**. The other six distributions remain at 0.4.0. All use contract API 1. The new number avoids reusing the 0.3.0 label for two different source lines. The unmerged incremental Hindsight work is outside this candidate. Readers still reconcile full authorized inventories.
 
 | Earlier use | Kit file | Workspace action |
 | --- | --- | --- |
@@ -12,6 +12,12 @@ Use a fresh environment and the [verified kit](../release/OFFLINE.md). All ten d
 | Raw graph extraction through the Python API | `extraction.txt` or `full.txt` | Supply the model explicitly. Use `full.txt` if you also require a reader. |
 
 Hindsight moved out of the default installation. An explicit reader profile with a missing extra fails diagnostics. Install the matching profile in a new environment. Never replace it with a chat profile to clear the error. New Hindsight setup scripts must include `init --backend hindsight` before reader options. The `importers` extra is an alias for the default capabilities. `claimify` selects extraction.
+
+## Upgrade a 0.4.0 chat collection
+
+Back up the workspace and published folder. Activate the new default environment and run `aclarai status` in the existing workspace. If it reports `upgrade_available`, run `aclarai review`. This checks the original preview and prepares the new one from the saved conversations. An unchanged import also prepares the new view. The old preview stays available. A missing or edited preview needs investigation. Keep it and restore a consistent backup if necessary.
+
+Read the new summary, concept and subject pages at the reported preview path. Run `aclarai publish --vault Vault --dry-run` with your original destination and then repeat without `--dry-run` to refresh the intact generated folder. Until publication, the vault stays as it was.
 
 ## Before switching readers
 
@@ -41,6 +47,12 @@ From 0.2.0, inspect recomputed excerpts before approving publication. Preserve a
 With permission to read the same source, run `doctor` and `preview` using the same absolute launcher and profile. Compare scope, holds, pending decisions, sample histories and generated files. For a bounded restart use `resume --batch 1 --cycles 1`. Inspect the result and continue with `resume` only when it is correct. Repeating a settled inventory should process zero units.
 
 Legacy 1.x clients, unrelated schemas and changes of provider need an explicit migration plan. No compatibility is assumed for unmerged development state. A new scan of the current bank cannot reconstruct previously deleted facts or approvals. A relocated workspace fails its binding check. Review changes in `lineage` and confirm the exact occurrence before recording `same`. Identical text is insufficient.
+
+### Find the combined reader collection
+
+Existing checkpoints can have incoming links from reviewed edits. The upgrade keeps those references in scratch. After a complete settled pass with evidence, open the `library` path reported by `aclarai status` relative to the private state directory, usually `.aclarai/state/previews/<digest>/`. A new workspace instead keeps individual checkpoints in private state and the combined collection in `Aclarai Generated/` under scratch. A hold can leave the prior view in place.
+
+An existing delivery stays unchanged. Retain the original workspace and receipt even after withdrawal. Each workspace can approve one delivery. For a different set of files use a new Hindsight workspace set up with `--no-incorporation`. Plan and inspect the combined collection again. Choose a folder that does **not yet exist** inside an existing Obsidian vault. Even an empty existing folder blocks [delivery](../components/README.md#delivery-to-an-existing-vault).
 
 ## Special cases
 

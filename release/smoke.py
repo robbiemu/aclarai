@@ -159,7 +159,12 @@ print(json.dumps(items))
         root / ".aclarai" / result["preview"]
     ).read_bytes()
     pages = list(target.glob("*.md"))
-    assert len(pages) == 6 and len(list(target.glob("Topic-rain-garden-*.md"))) == 1
+    assert len(pages) == 11 and len(list(target.glob("Topic-rain-garden-*.md"))) == 1
+    assert (result["summaries"], result["concepts"], result["subjects"]) == (1, 3, 1)
+    overview = next(target.glob("Subject-*.md")).read_text()
+    assert "## Common threads" in overview and "Concept-" in overview
+    abstract = next(target.glob("Summary-*.md")).read_text()
+    assert "#turn-3" in abstract and "west lawn" in abstract and "measuring" in abstract
     for page in pages:
         body = page.read_text(encoding="utf-8")
         assert "discarded draft" not in body
