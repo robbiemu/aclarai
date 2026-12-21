@@ -11,7 +11,15 @@ import tempfile
 import venv
 from pathlib import Path
 
-PROFILES = ("default", "neo4j", "extraction", "full")
+PROFILES = (
+    "default",
+    "hindsight",
+    "neo4j",
+    "extraction",
+    "full",
+    "importers",
+    "claimify",
+)
 
 
 def simple_index(wheels, root):
@@ -99,43 +107,108 @@ print(json.dumps(items))
 """,
         )
     )
+    hindsight = mode in {"hindsight", "full"}
     graph = mode in {"neo4j", "full"}
-    extraction = mode in {"extraction", "full"}
+    extraction = mode in {"extraction", "claimify", "full"}
     expected = {
         "aclarai",
         "aclarai-contracts",
         "aclarai-reasoning",
         "aclarai-editor",
         "aclarai-obsidian",
-        "aclarai-hindsight",
+        "aclarai-import",
     }
+    if hindsight:
+        expected.add("aclarai-hindsight")
     if graph:
         expected.add("aclarai-neo4j")
     if extraction:
-        expected.update(("aclarai-import", "aclarai-claimify"))
+        expected.add("aclarai-claimify")
     assert {n for n in versions if n.startswith("aclarai")} == expected
-    if mode == "default":
+    if mode in {"default", "importers", "hindsight"}:
         assert set(versions) - {"pip", "setuptools", "wheel"} == expected
     assert ("neo4j" in versions) == graph
     assert ("pydantic" in versions) == extraction
-    options = ["--backend", "neo4j"] if graph else []
     illustration = json.loads(run(cli, "estimate", "--example"))
     assert (
         illustration["authorized_usd"] == "0.00" and illustration["eligible_calls"] == 1
     )
     assert not (root / ".aclarai").exists()
-    result = json.loads(run(cli, "init", "--non-interactive", *options))
-    assert result["initialized"]
-    required = ["--require", mode] if mode != "default" else []
+    result = json.loads(run(cli, "init"))
+    assert result["initialized"] and result["backend"] == "chats"
+    local = json.loads((root / ".aclarai/profile.json").read_bytes())
+    assert local["scope"] == {"provider": "chats", "workspace": "local", "tags": []}
+    assert local["connection"] == {} and not local["incorporation"]
+    check_mode = {"claimify": "extraction", "importers": "default"}.get(mode, mode)
+    required = ["--require", check_mode] if check_mode != "default" else []
     offline = json.loads(run(cli, "doctor", "--offline", *required))
-    assert offline["ok"] and not offline["ready"]
+    assert offline["ok"] and offline["ready"] and offline["connection"] == "local"
     assert all(offline["components"][n] == "ok" for n in expected)
-    assert json.loads(run(cli, "doctor", rc=2))["connection"] == "credential_required"
-    assert (
-        json.loads(run(cli, "status", "--verify-history"))["history_sources_verified"]
-        == 0
-    )
-    assert json.loads(run(cli, "status"))["paused"] is False
+    assert json.loads(run(cli, "doctor"))["ready"]
+    sample = root / "garden.json"
+    assert json.loads(run(cli, "example", "--output", sample.name))["created"]
+    run(cli, "example", "--output", sample.name, rc=2)
+    assert json.loads(sample.read_bytes()) == json.loads(run(cli, "example"))
+    assert json.loads(run(cli, "preview", sample))["new"] == 2
+    result = json.loads(run(cli, "import", sample))
+    assert result["turns"] == 5 and result["topics"] == 1
+    assert json.loads(run(cli, "status"))["revision"] == result["revision"]
+    assert json.loads(run(cli, "publish", "--vault", "Vault"))["changed"]
+    target = root / "Vault/aclarai"
+    assert (target / "Index.md").read_bytes() == (
+        root / ".aclarai" / result["preview"]
+    ).read_bytes()
+    pages = list(target.glob("*.md"))
+    assert len(pages) == 6 and len(list(target.glob("Topic-rain-garden-*.md"))) == 1
+    for page in pages:
+        body = page.read_text(encoding="utf-8")
+        assert "discarded draft" not in body
+        for name, anchor in re.findall(r"\]\(([^)#]+)(?:#([^)]+))?\)", body):
+            assert (target / name).is_file()
+            if anchor:
+                assert (
+                    "## " + anchor
+                    in (target / name).read_text(encoding="utf-8").lower()
+                )
+    assert json.loads(run(cli, "import", sample))["unchanged"] == 2
+    assert not json.loads(run(cli, "publish", "--vault", "Vault"))["changed"]
+    for backend, installed in (("hindsight", hindsight), ("neo4j", graph)):
+        if installed:
+            args = ["--profile", f"reader-{backend}/profile.json"]
+            assert (
+                json.loads(
+                    run(cli, *args, "init", "--non-interactive", "--backend", backend)
+                )["backend"]
+                == backend
+            )
+            assert json.loads(run(cli, *args, "doctor", "--offline"))["ok"]
+            assert (
+                json.loads(run(cli, *args, "doctor", rc=2))["connection"]
+                == "credential_required"
+            )
+            run(
+                python,
+                "-I",
+                "-B",
+                Path(__file__).with_name("installed_readers.py").resolve(),
+                backend,
+            )
+        else:
+            assert not json.loads(
+                run(cli, "doctor", "--offline", "--require", backend, rc=2)
+            )["ok"]
+    if not hindsight:
+        run(
+            cli,
+            "--profile",
+            "absent/profile.json",
+            "init",
+            "--non-interactive",
+            "--backend",
+            "hindsight",
+            rc=2,
+        )
+        assert not (root / "absent").exists()
     if extraction:
         run(
             python,
@@ -172,8 +245,13 @@ assert result.items[0].metadata['claimify']['original'] == doc.passages[0].text
                 "version": run(cli, "--version").strip(),
                 "packages": versions,
                 "init": "ok",
-                "doctor": "offline",
-                "credential_check": "blocked",
+                "doctor": "local",
+                "chat_to_vault": "ok",
+                "reader_simulation": [
+                    n
+                    for n, present in (("neo4j", graph), ("hindsight", hindsight))
+                    if present
+                ],
                 "pip_check": "ok",
             },
             sort_keys=True,

@@ -46,10 +46,6 @@ class TestConceptProcessorTier3Integration:
 
     def test_promoted_concepts_create_tier3_files(self):
         """Test that promoted concepts create both Neo4j nodes and Tier 3 files."""
-        # Try importing ConceptProcessor
-        import sys
-
-        sys.path.append("/home/runner/work/aclarai/aclarai/services/aclarai-core")
         from aclarai_core.concept_processor import ConceptProcessor
 
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -137,10 +133,6 @@ class TestConceptProcessorTier3Integration:
 
     def test_no_tier3_files_for_merged_concepts(self):
         """Test that merged concepts don't create Tier 3 files."""
-        # Try importing ConceptProcessor
-        import sys
-
-        sys.path.append("/home/runner/work/aclarai/aclarai/services/aclarai-core")
         from aclarai_core.concept_processor import ConceptProcessor
 
         with tempfile.TemporaryDirectory() as temp_dir:

@@ -86,7 +86,7 @@ def check(root: Path, wheels: Path, cache: Path | None) -> None:
         run(sys.executable, "-I", "-m", "venv", home)
         pip = [home / "bin/python", "-I", "-m", "pip"]
         install = [*pip, "install", "--only-binary=:all:", "--no-cache-dir"]
-        requested = ["aclarai==" + PACKAGES["aclarai"]["version"]]
+        requested = ["aclarai[hindsight]==" + PACKAGES["aclarai"]["version"]]
         if role == "server":
             origin = (
                 ["--no-index", "--find-links", cache]

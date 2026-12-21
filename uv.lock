@@ -19,22 +19,22 @@ members = [
 
 [[package]]
 name = "aclarai-claimify"
-version = "0.2.0"
+version = "0.4.0"
 source = { registry = "release/vendor" }
 dependencies = [
     { name = "pydantic" },
     { name = "pyyaml" },
 ]
 wheels = [
-    { path = "aclarai_claimify-0.2.0-py3-none-any.whl" },
+    { path = "aclarai_claimify-0.4.0-py3-none-any.whl" },
 ]
 
 [[package]]
 name = "aclarai-contracts"
-version = "0.2.0"
+version = "0.4.0"
 source = { registry = "release/vendor" }
 wheels = [
-    { path = "aclarai_contracts-0.2.0-py3-none-any.whl" },
+    { path = "aclarai_contracts-0.4.0-py3-none-any.whl" },
 ]
 
 [[package]]
@@ -53,9 +53,9 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "aclarai-editor", specifier = "==0.2.1" },
-    { name = "aclarai-neo4j", specifier = "==0.2.0" },
-    { name = "aclarai-reasoning", extras = ["prompts"], specifier = "==0.2.1" },
+    { name = "aclarai-editor", specifier = "==0.4.0" },
+    { name = "aclarai-neo4j", specifier = "==0.4.0" },
+    { name = "aclarai-reasoning", extras = ["prompts"], specifier = "==0.4.0" },
     { name = "aclarai-shared", editable = "shared" },
     { name = "llama-index-core", specifier = ">=0.12.0" },
     { name = "pika", specifier = ">=1.3.0" },
@@ -64,25 +64,25 @@ requires-dist = [
 
 [[package]]
 name = "aclarai-editor"
-version = "0.2.1"
+version = "0.4.0"
 source = { registry = "release/vendor" }
 dependencies = [
     { name = "aclarai-contracts" },
     { name = "aclarai-reasoning" },
 ]
 wheels = [
-    { path = "aclarai_editor-0.2.1-py3-none-any.whl" },
+    { path = "aclarai_editor-0.4.0-py3-none-any.whl" },
 ]
 
 [[package]]
 name = "aclarai-import"
-version = "0.2.0"
+version = "0.4.0"
 source = { registry = "release/vendor" }
 dependencies = [
     { name = "aclarai-contracts" },
 ]
 wheels = [
-    { path = "aclarai_import-0.2.0-py3-none-any.whl" },
+    { path = "aclarai_import-0.4.0-py3-none-any.whl" },
 ]
 
 [[package]]
@@ -131,14 +131,14 @@ provides-extras = ["dev"]
 
 [[package]]
 name = "aclarai-neo4j"
-version = "0.2.0"
+version = "0.4.0"
 source = { registry = "release/vendor" }
 dependencies = [
     { name = "aclarai-contracts" },
     { name = "neo4j" },
 ]
 wheels = [
-    { path = "aclarai_neo4j-0.2.0-py3-none-any.whl" },
+    { path = "aclarai_neo4j-0.4.0-py3-none-any.whl" },
 ]
 
 [package.optional-dependencies]
@@ -149,24 +149,24 @@ tools = [
 
 [[package]]
 name = "aclarai-obsidian"
-version = "0.3.0"
+version = "0.4.0"
 source = { registry = "release/vendor" }
 dependencies = [
     { name = "aclarai-contracts" },
 ]
 wheels = [
-    { path = "aclarai_obsidian-0.3.0-py3-none-any.whl" },
+    { path = "aclarai_obsidian-0.4.0-py3-none-any.whl" },
 ]
 
 [[package]]
 name = "aclarai-reasoning"
-version = "0.2.1"
+version = "0.4.0"
 source = { registry = "release/vendor" }
 dependencies = [
     { name = "aclarai-contracts" },
 ]
 wheels = [
-    { path = "aclarai_reasoning-0.2.1-py3-none-any.whl" },
+    { path = "aclarai_reasoning-0.4.0-py3-none-any.whl" },
 ]
 
 [package.optional-dependencies]
@@ -195,10 +195,10 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "aclarai-editor", specifier = "==0.2.1" },
-    { name = "aclarai-neo4j", specifier = "==0.2.0" },
-    { name = "aclarai-obsidian", specifier = "==0.3.0" },
-    { name = "aclarai-reasoning", extras = ["clustering"], specifier = "==0.2.1" },
+    { name = "aclarai-editor", specifier = "==0.4.0" },
+    { name = "aclarai-neo4j", specifier = "==0.4.0" },
+    { name = "aclarai-obsidian", specifier = "==0.4.0" },
+    { name = "aclarai-reasoning", extras = ["clustering"], specifier = "==0.4.0" },
     { name = "aclarai-shared", editable = "shared" },
     { name = "apscheduler", specifier = ">=3.10.0" },
     { name = "numpy", specifier = ">=1.26" },
@@ -243,13 +243,13 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "aclarai-claimify", specifier = "==0.2.0" },
-    { name = "aclarai-contracts", specifier = "==0.2.0" },
-    { name = "aclarai-editor", specifier = "==0.2.1" },
-    { name = "aclarai-import", specifier = "==0.2.0" },
-    { name = "aclarai-neo4j", extras = ["tools"], specifier = "==0.2.0" },
-    { name = "aclarai-obsidian", specifier = "==0.3.0" },
-    { name = "aclarai-reasoning", extras = ["prompts", "clustering"], specifier = "==0.2.1" },
+    { name = "aclarai-claimify", specifier = "==0.4.0" },
+    { name = "aclarai-contracts", specifier = "==0.4.0" },
+    { name = "aclarai-editor", specifier = "==0.4.0" },
+    { name = "aclarai-import", specifier = "==0.4.0" },
+    { name = "aclarai-neo4j", extras = ["tools"], specifier = "==0.4.0" },
+    { name = "aclarai-obsidian", specifier = "==0.4.0" },
+    { name = "aclarai-reasoning", extras = ["prompts", "clustering"], specifier = "==0.4.0" },
     { name = "apscheduler", specifier = ">=3.11.0" },
     { name = "en-core-web-sm", url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl" },
     { name = "hnswlib", specifier = ">=0.8.0" },
@@ -315,7 +315,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "aclarai-obsidian", specifier = "==0.3.0" },
+    { name = "aclarai-obsidian", specifier = "==0.4.0" },
     { name = "aclarai-shared", editable = "shared" },
     { name = "pika", specifier = ">=1.3.0" },
     { name = "watchdog", specifier = ">=6.0.0" },

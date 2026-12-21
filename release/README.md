@@ -4,7 +4,7 @@ Use the [workspace guide](../components/README.md) to install the client. This p
 
 ## Version policy
 
-The first coordinated distribution is 0.2.0. It follows the earlier Claimify 0.1 source version and supersedes unshipped internal 1.x development labels. We use a normal PEP 440 version so a plain pip install can select it. The classifier and GitHub prerelease label communicate beta maturity. Use a separate environment to [migrate](../docs/migration.md).
+The current candidate coordinates all ten distributions at 0.4.0, retaining API 1. Separate source lines used the 0.3.0 label. This candidate includes the reviewed delivery changes and excludes the independent incremental Hindsight experiment. The first coordinated distribution was 0.2.0. It follows the earlier Claimify 0.1 source version and supersedes unshipped internal 1.x development labels. We use a normal PEP 440 version so a plain pip install can select it. The classifier and GitHub prerelease label communicate beta maturity. Use a separate environment to [migrate](../docs/migration.md).
 
 Apply semantic versioning per distribution. Patch releases are compatible fixes. Use a minor release for additions, or for clearly documented incompatible changes before 1.0. After 1.0, breaking changes require a major bump. The wire contract has its own API version. Change it and supply migration fixtures if readers can no longer interpret earlier records safely. Preserve the processing version unless output semantics require recomputation.
 
@@ -12,7 +12,7 @@ Apply semantic versioning per distribution. Patch releases are compatible fixes.
 
 ## Build and test
 
-Only release maintainers need all nine repositories as siblings. Use their names from the [audit](../docs/architecture-audit.md). Keep unrelated work out of release commits. Use a new, private, physical directory outside the checkouts for `LAB`. Use standard CPython 3.12.15 for the reproducible build. The target client matrix is CPython 3.11–3.14.
+Only release maintainers need all nine repositories as siblings. Use their names from the [ownership map](../docs/architecture.md). Keep unrelated work out of release commits. Use a new, private, physical directory outside the checkouts for `LAB`. Use standard CPython 3.12.15 for the reproducible build. The target client matrix is CPython 3.11–3.14.
 
 ```sh
 umask 077
@@ -39,11 +39,13 @@ ASSETS="$LAB/build/repositories/aclarai"
 "$PY" -I release/smoke.py --kit "$LAB/kit"
 ```
 
-Each smoke test creates fresh virtual environments outside source trees, installs by name through a local simple index or the offline requirements and checks package origins, dependency isolation, setup, missing credentials, the example budget and optional extraction. The [offline guide](OFFLINE.md) covers trust and end-user setup. The kit excludes the server, optimizer, model weights and legacy services.
+Run the two smoke commands on CPython 3.11, 3.12, 3.13 and 3.14. Each smoke test creates fresh virtual environments outside source trees, installs by name through a local simple index or the offline requirements and checks package origins, dependency isolation, setup, missing credentials, the synthetic chat tutorial, repeat publication, the example budget and optional extraction. It also uses simulated responses to exercise both installed readers, including a Hindsight delivery and withdrawal. The five profiles and two compatibility aliases are tested independently. The [offline guide](OFFLINE.md) covers trust and end-user setup. The kit excludes the server, optimizer, model weights and legacy services.
+
+The verified kit also contains the chat tutorial, reader guide, migration instructions, optional spending guide and synthetic plan. Check the local Markdown links after assembly and rerun the tutorial from the extracted archive.
 
 ### Disposable backend acceptance
 
-Run only with adequate resources and permission for temporary loopback listeners. Use dedicated temporary stores, separately generated credentials and synthetic evidence. Do not supply production settings.
+Branch push checks use simulated readers. The release verification job also runs disposable Hindsight checks on main, pull requests and manual runs. Locally, run the following only with adequate resources and permission for temporary loopback listeners. Use dedicated temporary stores, separately generated credentials and synthetic evidence. Do not supply production settings.
 
 ```sh
 "$PY" -I -B release/check_hindsight.py --disposable --wheels "$WHEELS"
@@ -83,7 +85,7 @@ The test runner checks installed component bytes and module paths, uses a fresh 
 4. With explicit approval, push the reviewed branches in dependency order, use reviewed pull requests, and make the workflow available on the default branch. Publish no tag until its exact target is approved. Preserve commit identities. A changed revision requires a new map and review. The host's Basic Validation workflow checks all generated registry jobs for distinct publishing identities and single-project payloads. Run a verification-only dispatch on the exact tag, compare uploaded artifacts and checksum digests with independently reproduced bytes and investigate every difference. The verify job has only repository read permission. No push or tag event can publish automatically.
 5. Dispatch one target at a time. Select `testpypi`, package name, `approved_commit` and `approved_checksums`. The last input is the digest of the checksum file, not the digest of one wheel. Review the source, target and checksum in the protected job before allowing OIDC. The [PyPA upload action](https://github.com/pypa/gh-action-pypi-publish) gets only short-lived publishing authority and exactly one wheel and sdist. It has no source checkout. Confirm both files and owner after upload. Check the exact bytes and [provenance](https://docs.pypi.org/attestations/consuming-attestations/).
 6. Repeat on [TestPyPI](https://packaging.python.org/en/latest/guides/using-testpypi/) in this order. Contracts first, then import, Claimify, reasoning, Obsidian, Neo4j, Hindsight client, separately approved Hindsight server, editor, and finally the host. Download each exact first-party version with `--no-deps --only-binary=:all: --index-url https://test.pypi.org/simple/`. Fetch the matching source files separately and compare SHA-256 values to the reviewed files. Test the downloaded wheels with the reviewed local third-party wheelhouse and no other index. Repeat disposable server acceptance. Do not mix registries using an extra index.
-7. After testing and production approval, dispatch `pypi` in the same order. Confirm registry metadata and download digests after each upload. Use `pypi-attestations verify pypi --repository "https://github.com/robbiemu/$REPO" "$WHEEL_DIRECT_URL"` with the official URL for each artifact. Install from **public PyPI alone** in a fresh environment, outside all checkouts and with no extra indexes or cached packages. Verify the advertised plain install, all three extras, `pip check`, initialization, diagnostics and a disposable end-to-end workflow. Production distribution remains unverified until these checks pass.
+7. After testing and production approval, dispatch `pypi` in the same order. Confirm registry metadata and download digests after each upload. Use `pypi-attestations verify pypi --repository "https://github.com/robbiemu/$REPO" "$WHEEL_DIRECT_URL"` with the official URL for each artifact. Install from **public PyPI alone** in a fresh environment, outside all checkouts and with no extra indexes or cached packages. Verify the advertised plain install, all four client extras and both aliases, `pip check`, initialization, diagnostics and a disposable end-to-end workflow. Production distribution remains unverified until these checks pass.
 8. Dispatch `github` for each repository's existing tag. Separate jobs [attest the release](https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations/use-artifact-attestations) and [create the GitHub prerelease](https://cli.github.com/manual/gh_release_create). Verify the target commit, asset set and checksums after download. Verify each attestation using `gh attestation verify "$FILE" --repo "robbiemu/$REPO"`. Publish the main GitHub Release last with the offline kit and compatibility asset. Store the approval record and independent receipts privately.
 
 ## Withdrawal or recovery

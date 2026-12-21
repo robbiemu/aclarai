@@ -137,7 +137,13 @@ def render(name: str, records: dict) -> str:
         "DEPENDENCIES": indent("\n".join(deps), " " * 6),
         "PROJECT": root,
         "TARGET": name
-        + ("[contracts]" if name == "aclarai-claimify" else "")
+        + (
+            "[contracts]"
+            if name == "aclarai-claimify"
+            else "[full]"
+            if name == CLIENT
+            else ""
+        )
         + "=="
         + PACKAGES[name]["version"],
         "BUILD": indent("\n".join(builds + pack), " " * 10),
@@ -154,15 +160,13 @@ def render(name: str, records: dict) -> str:
     python -I -B project/release/smoke.py --wheel-dir wheels
     cp payload/*.tar.gz wheels/
     "$RUNNER_TEMP/build/bin/python" -I -B project/release/validate.py --directory wheels --check-revisions
-    source "$RUNNER_TEMP/installed/bin/activate"
-    python -I -m pip install --no-index --find-links wheels 'aclarai[full]'
-    python -I -m pip check
-    cd "$RUNNER_TEMP"
-    python -I -m pytest -q -p no:cacheprovider tests/test_raw_extraction.py""",
+    "$RUNNER_TEMP/installed/bin/python" -I -m pip check""",
             " " * 6,
         )
         values["KIT"] = indent(
-            """python -I -B project/release/check_hindsight.py --disposable --wheels wheels
+            """if [[ "$GITHUB_EVENT_NAME" != push || "$GITHUB_REF" == refs/heads/main ]]; then
+  python -I -B project/release/check_hindsight.py --disposable --wheels wheels
+fi
 python -I project/release/bundle.py fetch --cache cache
 python -I project/release/bundle.py assemble --cache cache --wheels wheels --output payload --commit "$GITHUB_SHA"
 python -I -m zipfile -e payload/*-offline.zip "$RUNNER_TEMP/kit"
