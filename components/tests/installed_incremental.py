@@ -116,7 +116,9 @@ def run(cli):
         assert command(*delivery, "--run", sync=True, code=2)["missing"] == 2
         assert not list((vault / "Aclarai Updates").glob("live-*.md"))
         assert command(*delivery, "--revoke", sync=True)["suspended"]
-        assert command("--status")["listed"] == 0
+        status = command("--status")
+        assert status["phase"] == "held" and status["missing"] == 2
+        assert status["listed"] == 0
         assert "drafts/" not in (root / "state" / "Drafts.md").read_text()
         assert len(list((root / "state" / "drafts").glob("*/receipt.json"))) == 2
     assert not root.exists()

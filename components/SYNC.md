@@ -147,6 +147,8 @@ aclarai --profile "$PROFILE" incremental --mode track
 aclarai --profile "$PROFILE" incremental --mode drafts --batch 8 --seconds 120
 ```
 
+Check the JSON report even when the command exits successfully. A private `incremental` check can return exit code 0 with a `held` phase. Review the `held` and `missing` counts before publishing. A `retry` phase returns exit code 2. For `sync`, a `held` or `partial` phase also returns exit code 2.
+
 Read `Drafts.md` in private state. It lists immutable bundles of one to four cited pages. The renderer accepts up to 128 KiB of input and 1 MiB of combined output per group. The checkpoint records each receipt before the final rename. A failed check suspends the private links. Missing, disputed or superseded evidence loses its links. Never recreate the checkpoint to clear a hold.
 
 To publish cleared revisions, start with a screened preview. This also stages any eligible new drafts.

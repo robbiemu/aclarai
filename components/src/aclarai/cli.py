@@ -449,15 +449,18 @@ def main() -> int:
         emit(result)
         if args.command == "doctor":
             return 0 if isinstance(result, dict) and result["ok"] else 2
-        return (
-            2
-            if isinstance(result, dict)
-            and (
-                result.get("phase") in {"retry", "held", "partial"}
-                or result.get("held")
-            )
-            else 0
-        )
+        if not isinstance(result, dict):
+            return 0
+        phase = result.get("phase")
+        if phase == "retry":
+            return 2
+        # A private scan can finish with withheld groups. Incremental reports
+        # their count in "held". Sync also signals incomplete publication.
+        if args.command == "incremental":
+            return 0
+        if args.command == "sync" and phase in {"held", "partial"}:
+            return 2
+        return 2 if result.get("held") else 0
     except Exception as exc:
         # Never echo remote bodies, credentials or private paths.
         reason = type(exc).__name__

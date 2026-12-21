@@ -60,6 +60,24 @@ def test_synthetic_cost_example_requires_no_profile_or_service(lab, tmp_path):
     assert not list(tmp_path.iterdir())
 
 
+@pytest.mark.parametrize(
+    "args,report,code",
+    [
+        (["backfill"], {"phase": "held", "holds": {"source/E1": "withdrawn"}}, 0),
+        (["backfill"], {"phase": "retry"}, 2),
+        (["incremental", "--status"], {"phase": "held", "held": 1}, 0),
+        (["incremental", "--status"], {"phase": "held", "missing": 2, "held": 0}, 0),
+        (["incremental", "--status"], {"phase": "retry"}, 2),
+        (["sync", "--vault", "/example"], {"phase": "held"}, 2),
+        (["sync", "--vault", "/example"], {"phase": "partial", "held": 0}, 2),
+        (["sync", "--vault", "/example"], {"phase": "revoked", "held": 1}, 2),
+    ],
+)
+def test_scan_and_publication_exit_codes(lab, monkeypatch, args, report, code):
+    monkeypatch.setattr(cli, "run", lambda _args: report)
+    assert lab(*args, code=code) == report
+
+
 def test_legacy_command_collision_blocks_first_use(lab, tmp_path, monkeypatch):
     original = metadata.distribution
     monkeypatch.setattr(

@@ -181,7 +181,9 @@ def exercise(server, client):
         f.name: f.read_bytes() for f in (fresh / "Aclarai Generated").glob("*.md")
     }
     server.delete(trial.ref.unit_id)
-    assert run("backfill")["pending"] == []
+    withheld = run("backfill")
+    assert withheld["phase"] == "held" and "source/E1" in withheld["holds"]
+    assert withheld["pending"] == []
     server.delete(detail.ref.unit_id)
     replacement = server.put(
         "E1", TRIALS[0][1] + " The brief outage lasted two seconds."
