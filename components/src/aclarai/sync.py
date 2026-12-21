@@ -28,6 +28,10 @@ from .sync_library import ReaderUpdates, ScreenedUpdates
 from .workflow import Held, check_scratch, fingerprint
 
 
+class _SourceRecheckFailed(RuntimeError):
+    """Keep source failures distinct from publication's file validation errors."""
+
+
 def _record(data):
     return canonical({"data": data, "checksum": fingerprint(data)})
 
@@ -68,8 +72,10 @@ def _locate(path, args):
         if data != _location(path, state):
             raise Held("invalid sync locator")
         return state
-    if args.run or args.status or args.revoke:
-        raise SetupError("no_sync_approval_preview_first")
+    if args.run:
+        raise SetupError("sync_requires_an_approved_preview")
+    if args.status or args.revoke:
+        raise SetupError("no_sync_approval")
     independent(path)
     if args.screened:
         return Handoff.read(path).state
@@ -265,8 +271,19 @@ class Session:
             )
         elif report["action"] == "unchanged":
             verify()
-        # A swap checks the source again after all bytes have been staged.
-        result.update(self._install(pages, dry=False, guard=verify))
+
+        def recheck():
+            # The publisher classifies ValueError and OSError as destination
+            # conflicts. A changing source should retry on the next poll.
+            try:
+                verify()
+            except Exception as exc:
+                raise _SourceRecheckFailed from exc
+
+        try:
+            result.update(self._install(pages, dry=False, guard=recheck))
+        except _SourceRecheckFailed as exc:
+            raise Held("source recheck failed during publication") from exc
         if not self.args.run:
             self._save({**self.binding, "status": "approved"})
         partial = any(

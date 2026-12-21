@@ -60,7 +60,10 @@ Legacy 1.x clients, unrelated schemas and changes of provider need an explicit m
 
 ### Find the combined reader collection
 
-Existing checkpoints can have incoming links from reviewed edits. The upgrade keeps those references in scratch. After a complete settled pass with evidence, open the `library` path reported by `aclarai status` relative to the private state directory, usually `.aclarai/state/previews/<digest>/`. A new workspace instead keeps individual checkpoints in private state and the combined collection in `Aclarai Generated/` under scratch. A hold can leave the prior view in place.
+After a complete, settled pass with evidence, check `library` in `aclarai status`. A hold can leave the prior view in place.
+
+- For `Aclarai Generated`, open that folder under scratch. Workspaces created with 0.4.1 or later use this layout and keep individual checkpoints in private state.
+- For `previews/<digest>`, open the path under private state, usually `.aclarai/state/previews/<digest>/`. Earlier checkpoints can have incoming links from reviewed edits. The upgrade keeps those individual references in scratch.
 
 Some 0.3.0 Neo4j references carry the older `hindsight-generated` marker. Keep those files intact. The reader recognizes the exact old format, checks the saved fingerprint and uses the current marker in the combined preview.
 

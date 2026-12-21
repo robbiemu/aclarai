@@ -211,6 +211,44 @@ def test_screened_campaign_frozen_staged_and_filtered(tmp_path, monkeypatch):
     assert set(demo.files()) == {INDEX} and "suspended" in demo.text()
 
 
+@pytest.mark.parametrize("limit", ["batch", "seconds"])
+def test_screened_existing_drafts_use_the_bounded_queue(tmp_path, monkeypatch, limit):
+    from aclarai import incremental
+
+    demo = Demo(tmp_path, monkeypatch, screened=True)
+    assert demo.bank.command("drafts")["staged"] == 2
+    before = {f: f.read_bytes() for f in (demo.state / "drafts").glob("*/*")}
+    synthesize = aclarai_reasoning.synthesize
+    calls = []
+
+    def count(payload, **kwargs):
+        calls.append(payload)
+        return synthesize(payload, **kwargs)
+
+    monkeypatch.setattr(aclarai_reasoning, "synthesize", count)
+    with monkeypatch.context() as patch:
+        if limit == "seconds":
+            clock = incremental.time
+            patch.setattr(
+                incremental,
+                "time",
+                SimpleNamespace(
+                    time=clock.time,
+                    monotonic=lambda: clock.monotonic() + 2 * len(calls),
+                ),
+            )
+        partial = demo.once(**{limit: 1}, cycles=1)
+    assert partial["phase"] == "catching_up" and partial["pending"] == 1
+    assert partial["processed"] == len(calls) == 1
+    assert partial["staged"] == 2 and not demo.folder.exists()
+    plan = demo.once(batch=1)
+    assert plan["phase"] == "preview" and plan["pending"] == 0
+    assert plan["processed"] == 1 and len(calls) == 2 and calls[0] != calls[1]
+    assert demo.once(approve=plan["approval"])["current"]
+    assert demo.run()["processed"] == 0 and len(calls) == 2
+    assert {f: f.read_bytes() for f in (demo.state / "drafts").glob("*/*")} == before
+
+
 def test_screened_newest_scan_and_local_draft_gate_visibility(tmp_path, monkeypatch):
     demo = Demo(tmp_path, monkeypatch, screened=True)
     demo.enable()
@@ -227,6 +265,43 @@ def test_screened_newest_scan_and_local_draft_gate_visibility(tmp_path, monkeypa
     result = demo.run()
     assert result["phase"] == "partial" and result["held"] >= 1
     assert "manual annotation" not in demo.text()
+
+
+def test_screened_partial_approval_is_active_and_vault_stays_bound(
+    tmp_path, monkeypatch, capsys
+):
+    demo = Demo(tmp_path, monkeypatch, screened=True)
+    demo.bank.rows[1]["settled"] = False
+
+    def command(*args, code=0):
+        monkeypatch.setattr(
+            "sys.argv",
+            [
+                "aclarai",
+                "--profile",
+                str(demo.path),
+                "sync",
+                "--screened",
+                "--vault",
+                str(demo.vault),
+                *args,
+            ],
+        )
+        assert cli.main() == code
+        captured = capsys.readouterr()
+        return json.loads(captured.out or captured.err)
+
+    plan = command()
+    assert plan["phase"] == "preview" and plan["deferred"] == 1
+    assert command("--status", code=2)["held"] == "no_sync_approval"
+    result = command("--approve", plan["approval"], code=2)
+    assert result["phase"] == "partial" and result["changed"] and result["enabled"]
+    scans = demo.bank.scans
+    assert command("--status")["enabled"]
+    assert not command("--revoke")["enabled"] and not command("--status")["enabled"]
+    demo.vault = tmp_path / "another"
+    assert command(code=2)["held"] == "use_the_original_sync_profile_and_vault"
+    assert demo.bank.scans == scans
 
 
 def test_prior_handoff_keeps_its_evidence_keys_and_pinned_rendering(
@@ -437,7 +512,7 @@ def test_changed_after_staging_and_crash_recovery(demo, monkeypatch):
 
     with monkeypatch.context() as patch:
         patch.setattr(chat_publication, "_prepare", change)
-        assert not demo.run()["current"]
+        assert demo.run()["phase"] == "retry"
     assert "suspended" in demo.text()
     assert demo.run()["current"] and "7%" in demo.text()
     move = chat_publication._move
@@ -452,6 +527,30 @@ def test_changed_after_staging_and_crash_recovery(demo, monkeypatch):
         assert demo.run()["phase"] == "paused"
     assert demo.run()["action"] == "unchanged"
     assert "12%" in demo.text() and "7%" not in demo.text()
+
+
+def test_follow_retries_source_change_during_swap(demo, monkeypatch):
+    demo.enable()
+    demo.reader.current = Inventory(SCOPE, (B,))
+    stage = chat_publication._prepare
+    events = []
+    waited = []
+
+    def change(*args):
+        manifest = stage(*args)
+        demo.reader.current = Inventory(SCOPE, (C,))
+        return manifest
+
+    def wait(_):
+        assert "suspended" in demo.text()
+        waited.append(1)
+
+    monkeypatch.setattr(chat_publication, "_prepare", change)
+    timer = SimpleNamespace(monotonic=lambda: 2 * len(waited), sleep=wait)
+    monkeypatch.setattr(sync, "time", timer)
+    result = sync.execute(demo.args(run=True, follow=True, cycles=2), events.append)
+    assert [e["phase"] for e in events] == ["retry"] and len(waited) == 1
+    assert result["current"] and "7%" in demo.text() and "12%" not in demo.text()
 
 
 def test_real_cli_preview_approval_and_foreground_polls(demo, monkeypatch, capsys):

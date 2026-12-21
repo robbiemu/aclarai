@@ -31,10 +31,10 @@ Open `Vault/aclarai/Index.md`. Two chats about a school rain garden produce elev
 
 ## Upgrading
 
-- Hindsight remains optional. In the installation above, use `requirements/hindsight.txt` for an existing Hindsight profile. Keep the original profile, paths and private state. Skip `init`. Run `aclarai doctor --offline` before reconnecting. For new delivery from an existing bank use `aclarai init --backend hindsight --no-incorporation`. Choose a separate folder such as `Hindsight/Generated`.
+- Hindsight remains optional. Use `requirements/hindsight.txt` for an existing Hindsight profile. Keep the original profile, paths and private state. Skip `init`. For an ordinary reader run `aclarai doctor --offline` before reconnecting. For a screened handoff run `aclarai --profile "$PROFILE" incremental --status` and follow `components/SYNC.md`. For new delivery from an existing bank use `aclarai init --backend hindsight --no-incorporation` in a fresh workspace.
 - Select `neo4j.txt` for an initialized graph partition, `extraction.txt` for the optional Claimify API or `full.txt` for all client capabilities. The server extension remains a separate administrator installation.
 - From 0.4.0 chat workspaces run `aclarai review` and inspect the new preview before publishing again. The previous preview stays private.
-- Reader summaries now share concept and subject pages across groups. Older readers retain their existing scratch references. After a settled pass, find the combined copy at the `library` path under private state.
+- After a settled reader pass, check `library` in `aclarai status`. Open `Aclarai Generated/` under scratch for workspaces created with 0.4.1 or later. If the path starts with `previews/`, open it under private state. This preserves older links to individual scratch files.
 - The host, Obsidian, Hindsight reader and administrator extension use 0.5.0. Reasoning and editor stay at 0.4.1. Contracts, import, Neo4j and Claimify stay at 0.4.0. All use contract API 1. Keep a verified cold backup, reconcile any API ledger and retain the previous environment for rollback.
 
 The verified kit includes `docs/chat-exports.md`, `docs/migration.md` and a reader guide in `components/README.md`. The manifest records the matching [host source](https://github.com/robbiemu/aclarai) commit. The release asset set includes the source distribution, wheel, offline kit, compatibility manifest and `SHA256SUMS`.

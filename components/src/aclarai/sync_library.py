@@ -218,6 +218,32 @@ class ScreenedUpdates(IncrementalWorkspace):
         self.session = session
         self.cache = GroupCache(session.root)
 
+    def _uncached_drafts(self, run):
+        return [
+            key
+            for key, row in self._active().items()
+            if row["state"] == "staged"
+            and self.cache.key(key, run.tasks[key]) not in self.cache.pins
+        ]
+
+    def _prepare(self, run, provider):
+        super()._prepare(run, provider)
+        # Older and independently staged drafts need a rendering for the
+        # combined view. Budget that work exactly like new source groups.
+        run.queue.extend(sorted(self._uncached_drafts(run)))
+
+    def _deliver(self, run, provider, key, payload, expected):
+        if self._row(key)["state"] == "staged":
+            self._group(key, payload)
+        else:
+            super()._deliver(run, provider, key, payload, expected)
+
+    def _hold(self, key, exc):
+        if self._row(key)["state"] == "staged":
+            # A failed cache rebuild cannot invalidate a verified draft.
+            raise exc
+        super()._hold(key, exc)
+
     def _group(self, key, payload):
         cache_key = self.cache.key(key, payload)
         if cache_key not in self.cache.pins:
@@ -235,7 +261,7 @@ class ScreenedUpdates(IncrementalWorkspace):
             if row["state"] != "staged":
                 continue
             payload = run.tasks[key]
-            pages = self._group(key, payload)
+            pages = self.cache.read(self.cache.key(key, payload))
             receipt = drafts.inspect(self.state, key, row["rev"], row["receipt"])
             if "renderer" not in row:
                 # The original handoff pinned a different Markdown rendering.
@@ -270,7 +296,8 @@ class ScreenedUpdates(IncrementalWorkspace):
             )
         }
         summary.update(groups=status["staged"], assisted_groups=0)
-        if status["pending"]:
+        summary["pending"] += len(self._uncached_drafts(run))
+        if summary["pending"]:
             return self.session.catching_up(summary)
 
         def verify():
@@ -294,4 +321,6 @@ class ScreenedUpdates(IncrementalWorkspace):
 
     def _retry(self, err):
         status = super()._retry(err)
+        if isinstance(err, Conflict):
+            raise err
         raise Held(status["reason"]) from err

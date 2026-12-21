@@ -213,7 +213,9 @@ def _add_sync(commands):
         help="remove verified references and disable refreshes offline",
     )
     action.add_argument(
-        "--status", action="store_true", help="check local receipts offline"
+        "--status",
+        action="store_true",
+        help="check local receipts offline after approval",
     )
     cmd.add_argument(
         "--reviewed-campaign",
@@ -221,7 +223,7 @@ def _add_sync(commands):
         help="ordinary readers only, original bound estimate with validated results",
     )
     cmd.add_argument(
-        "--batch", type=int, default=32, help="maximum new groups per pass"
+        "--batch", type=int, default=32, help="maximum groups to process per pass"
     )
     cmd.add_argument(
         "--seconds",

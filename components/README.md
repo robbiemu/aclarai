@@ -157,7 +157,7 @@ a separate human decision. The host leaves last-good files in place.
 
 ### Where to find the reader pages
 
-After a complete, settled scan, check `aclarai status`. A new reader keeps individual checkpoints in private state and publishes the combined collection in `Aclarai Generated/` under scratch. An older reader keeps its original file layout and places the combined copy at the `library` path under private state, usually `.aclarai/state/previews/<digest>/`. A hold can leave the last successful view in place. Read the status before trusting its freshness.
+After a complete, settled scan, check `library` in `aclarai status`. For `Aclarai Generated`, open that folder under scratch. Workspaces created with 0.4.1 or later use this layout and keep individual checkpoints in private state. If `library` starts with `previews/`, open it under private state, usually `.aclarai/state/previews/<digest>/`. This layout preserves older links to individual scratch references. A hold can leave the last successful view in place. Check the status before trusting its freshness.
 
 A source summary explains the evidence and its limits. Concept and subject pages bring related summaries together. When an observation points to two facts, those same facts count once each. Check the original citations in case similar names conceal different meanings.
 

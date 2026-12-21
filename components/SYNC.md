@@ -36,11 +36,15 @@ Look for `"phase": "preview"`, the page counts under `kinds` and an `approval` d
 
 **Approval covers this preview and future eligible changes in the same scope.** Choose one-time delivery if you need to approve every edition. Set `APPROVAL` to the exact digest you reviewed. If the source, destination, profile or preview changes, inspect a fresh preview.
 
+Choose the vault carefully. Approval binds this workspace to the original profile and vault, even after revocation. Use a separate workspace for a different vault.
+
 ```sh
 aclarai --profile "$PROFILE" sync --vault "$VAULT" --approve "$APPROVAL"
 ```
 
-Open `Aclarai Updates/Aclarai-Updates.md`. Keep personal notes outside this folder. The command finishes after installing the reviewed edition. To check for changes once, run the next command.
+Read the result before retrying. **A screened approval can return exit code 2 and still enable refreshes.** A `partial` result with `enabled: true` means the eligible selection is authorized. If `changed` is true, the command also installed files. Review the counts and [check status or revoke](#check-status-or-turn-off-updates) if needed.
+
+Open `Aclarai Updates/Aclarai-Updates.md`. Keep personal notes outside this folder. To check for changes once, run the next command.
 
 ```sh
 aclarai --profile "$PROFILE" sync --vault "$VAULT" --run
@@ -74,7 +78,7 @@ Use the usual `--run` command afterwards. The approval remembers the original ma
 
 ## Check status or turn off updates
 
-Use the original profile and vault. For a screened profile add `--screened` to every sync command, including status and revocation.
+Status becomes available after approval. A private preview alone has no approval record. Use the original profile and vault. For a screened profile add `--screened` to every sync command, including status and revocation.
 
 ```sh
 aclarai --profile "$PROFILE" sync --vault "$VAULT" --status
@@ -84,9 +88,9 @@ Status checks local receipts without reading the bank. `enabled` records permiss
 
 | Result | What to do |
 | --- | --- |
-| `current` | The last check succeeded. `processed` counts new groups. `unchanged` means no folder swap. |
+| `current` | The last check succeeded. `processed` counts groups handled in this pass, including earlier drafts rendered for updates. `unchanged` means no folder swap. |
 | `catching_up` | More groups remain. The view can show a suspension notice until a complete set is ready. |
-| `partial` | Screened checks have held, missing, blocked or deferred groups. Only eligible staged groups are listed. Review the counts. |
+| `partial` | Screened checks have held, missing, blocked or deferred groups. Only eligible staged groups are listed. Exit code 2 can accompany an active approval. Check `enabled` and `changed`. |
 | `retry` | Check source availability, permissions, the profile and private checkpoint. A busy workspace has another writer. |
 | `held` | Check the vault identity, folder, files and receipts. Preserve edits before attempting recovery. |
 | `paused` | Polling stopped or a `STOP` file is present. Clear an ordinary workspace stop with `resume` only after authorizing a fresh read. |
@@ -105,7 +109,7 @@ Revocation disables approval first. It then replaces an intact managed folder wi
 
 Use this advanced path only with a dedicated screened reader, the [matching administrator extension](https://github.com/robbiemu/aclarai-hindsight/blob/main/server/README.md#screened-reads) and a verified historical campaign. It uses an independent private profile. It never falls back to ordinary reads, provider Pages, model requests or relationship writes. An ordinary Hindsight workspace needs none of this setup.
 
-For an existing handoff, back up the profile, hidden locators, manifest, binding and complete checkpoint at their original paths. Skip initialization. The client retains the original evidence keys and verifies existing draft receipts. You can preview a newly rendered collection while keeping the earlier drafts intact.
+For an existing handoff, back up the profile, hidden locators, manifest, binding and complete checkpoint at their original paths. Skip initialization and use `incremental --status` for the offline check. The client retains the original evidence keys and verifies existing draft receipts. The first preview renders earlier drafts for the combined view in bounded batches. The original draft files stay intact.
 
 For a new handoff, the administrator supplies the pins independently. Use owner-only physical directories (0700) and files (0600) outside any vault. Choose a fresh state directory, separate from every input. This example uses invented paths and intentionally invalid digest placeholders.
 
