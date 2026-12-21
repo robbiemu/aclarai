@@ -227,7 +227,7 @@ def _pages(
     if {item.name for item in source.iterdir()} != expected:
         raise Held("unexpected file in generated directory")
 
-    def assemble(items):
+    def assemble(items) -> tuple[dict[str, bytes], dict[str, int]]:
         library = space.reason.consolidate_references(inventory.evidence, tuple(items))
         pages = space.link_pages(library)
         output = dict(render(space.p.scope, page) for page in pages)
@@ -255,10 +255,11 @@ def _pages(
     return result, counts
 
 
-def _library_key(pages):
-    return digest(
+def _library_key(pages: dict[str, bytes]) -> str:
+    key: str = digest(
         "".join(name + digest(pages[name].decode()) for name in sorted(pages))
     )
+    return key
 
 
 def verify_library(space: Workspace, inventory) -> None:

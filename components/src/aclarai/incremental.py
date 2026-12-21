@@ -8,7 +8,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-from aclarai_contracts import Status
+from aclarai_contracts import Answer, Evidence, Inventory, Ref, Status
 from aclarai_obsidian import atomic_file, canonical, digest
 
 from . import drafts
@@ -20,6 +20,7 @@ from .workflow import (
     Held,
     InventoryReader,
     WorkspaceCycle,
+    _Payload,
     fingerprint,
     token,
 )
@@ -41,7 +42,7 @@ def exclusive(root):
         yield
 
 
-def _new(identity):
+def _new(identity) -> dict[str, Any]:
     return {
         "schema": 1,
         "identity": identity,
@@ -80,7 +81,7 @@ class IncrementalWorkspace(WorkspaceCycle[InventoryReader]):
         self.dirty = False
         self.persisted: str | None = None
 
-    def initialize(self):
+    def initialize(self) -> dict[str, Any]:
         if set(self.state.iterdir()) - {self.state / "lock"}:
             raise Held("fresh state required")
         self.data = _new(self.p.identity)
@@ -99,10 +100,10 @@ class IncrementalWorkspace(WorkspaceCycle[InventoryReader]):
             os.fsync(out.fileno())
         return self.status()
 
-    def read(self):
+    def read(self) -> dict[str, Any]:
         if drafts.private_file(self.marker, 64).decode() != self.p.identity:
             raise Held("wrong checkpoint")
-        data = load(self.file, 512 * 1024**2)
+        data: dict[str, Any] = load(self.file, 512 * 1024**2)
         checksum = data.pop("checksum")
         if (
             data["schema"] != 1
@@ -163,17 +164,17 @@ class IncrementalWorkspace(WorkspaceCycle[InventoryReader]):
         self._commit()
 
     @staticmethod
-    def _version(inv):
+    def _version(inv) -> str:
         if not inv.cursor or inv.holds or inv.pages:
             raise Held("incomplete screening")
         return fingerprint([token(inv), inv.cursor])
 
-    def _active(self):
+    def _active(self) -> dict[str, dict[str, Any]]:
         return {
             key: self.data["history"][rid] for key, rid in self.data["active"].items()
         }
 
-    def _classify(self, provider, tasks):
+    def _classify(self, provider, tasks) -> dict[str, _Payload]:
         """Plan direct sources first, then their immediate dependency revisions."""
         d = self.data
         by_key, aliases = defaultdict(list), defaultdict(set)
@@ -292,7 +293,7 @@ class IncrementalWorkspace(WorkspaceCycle[InventoryReader]):
         d.update(active=active, supports=supports, confirmed=sorted(confirmed))
         return {k: v[1] for k, v in actions.items()}
 
-    def _inspect(self):
+    def _inspect(self) -> str:
         active = self._active()
         lines = [drafts.HEADING]
         for key, row in sorted(
@@ -315,7 +316,7 @@ class IncrementalWorkspace(WorkspaceCycle[InventoryReader]):
                 row["state"] = "hold"
         return "\n\n".join(lines) + "\n"
 
-    def _stable(self, provider):
+    def _stable(self, provider) -> Inventory:
         start = time.monotonic()
         inv = super()._stable(provider)
         if time.monotonic() - start > 180:
@@ -346,21 +347,22 @@ class IncrementalWorkspace(WorkspaceCycle[InventoryReader]):
         )
         self.dirty = True
 
-    def _expired(self, run):
+    def _expired(self, run) -> bool:
         return self.mode == "track" or time.monotonic() - run.started >= self.seconds
 
-    def _row(self, key):
-        return self.data["history"][self.data["active"][key]]
+    def _row(self, key) -> dict[str, Any]:
+        row: dict[str, Any] = self.data["history"][self.data["active"][key]]
+        return row
 
-    def _ready(self, _run, key):
+    def _ready(self, _run, key) -> bool:
         return all(
             p in self.prepared or self._row(p)["state"] in ("frozen", "staged")
             for p in self._row(key)["parents"]
         )
 
     @staticmethod
-    def _verified(provider, refs):
-        answer = provider.resolve_snapshot(refs)
+    def _verified(provider, refs: tuple[Ref, ...]) -> bool:
+        answer: Answer[Evidence] = provider.resolve_snapshot(refs)
         return (
             answer.status == Status.COMPLETE
             and tuple(e.ref for e in answer.items) == refs
@@ -394,7 +396,7 @@ class IncrementalWorkspace(WorkspaceCycle[InventoryReader]):
         self._row(key)["state"] = "hold"
         self.dirty = True
 
-    def _finish(self, run, provider):
+    def _finish(self, run, provider) -> dict[str, Any]:
         # Completion and links need a new *pair* of reads, even after a
         # crash with an intact bundle but no saved completion.
         if self.stop.exists() or self._version(self._stable(provider)) != run.version:
@@ -415,7 +417,7 @@ class IncrementalWorkspace(WorkspaceCycle[InventoryReader]):
         self._commit()
         return dict(self.status(), processed=run.done)
 
-    def _retry(self, err):
+    def _retry(self, err) -> dict[str, Any]:
         drafts.suspend(self.state)
         # A failed read cannot commit an in-flight positive selection.
         self.data = self.read()
@@ -433,7 +435,7 @@ class IncrementalWorkspace(WorkspaceCycle[InventoryReader]):
         self._commit()
         return dict(self.status(), processed=0)
 
-    def status(self):
+    def status(self) -> dict[str, Any]:
         d = self.data
         rows = self._active()
         states = Counter(r["state"] for r in rows.values())
@@ -522,11 +524,11 @@ class IncrementalWorkspace(WorkspaceCycle[InventoryReader]):
         }
 
 
-def _anchor(path):
+def _anchor(path: Path) -> Path:
     return path.with_name("." + path.name + ".incremental")
 
 
-def _locator(path, state, identity):
+def _locator(path, state, identity) -> dict[str, str]:
     return {
         "state": str(state),
         "identity": identity,
@@ -534,7 +536,7 @@ def _locator(path, state, identity):
     }
 
 
-def checked_handoff(path, state):
+def checked_handoff(path, state) -> Handoff:
     """Read both independent bindings under the private workspace lock."""
     p = Handoff.read(path)
     if p.state != state or load(_anchor(path)) != _locator(path, state, p.identity):
@@ -542,7 +544,7 @@ def checked_handoff(path, state):
     return p
 
 
-def screened_reader(space):
+def screened_reader(space: IncrementalWorkspace) -> InventoryReader:
     return space.p.provider().screened(
         space.p.settings["policy_sha256"],
         space.journal.plugin,
@@ -551,7 +553,7 @@ def screened_reader(space):
     )
 
 
-def execute(args):
+def execute(args) -> dict[str, object]:
     """One locked pass. Only fixed categories and aggregates may reach stdout."""
     state = None
     try:

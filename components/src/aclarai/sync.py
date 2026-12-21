@@ -7,6 +7,7 @@ import math
 import os
 import time
 from pathlib import Path
+from typing import Any
 
 from aclarai_contracts import Scope
 from aclarai_obsidian import (
@@ -32,18 +33,20 @@ class _SourceRecheckFailed(RuntimeError):
     """Keep source failures distinct from publication's file validation errors."""
 
 
-def _record(data):
-    return canonical({"data": data, "checksum": fingerprint(data)})
+def _record(data) -> str:
+    text: str = canonical({"data": data, "checksum": fingerprint(data)})
+    return text
 
 
-def _read(path):
+def _read(path) -> dict[str, Any]:
     record = load(path)
     if canonical(record) != _record(record["data"]):
         raise Held("damaged sync binding")
-    return record["data"]
+    data: dict[str, Any] = record["data"]
+    return data
 
 
-def _location(path, state):
+def _location(path, state) -> dict[str, object]:
     return {"schema": 1, "profile": str(path), "state": str(state)}
 
 
@@ -63,7 +66,7 @@ def _pin(path, state):
             os.fsync(file.fileno())
 
 
-def _locate(path, args):
+def _locate(path, args) -> Path:
     independent(path.parent)
     locator = path.with_name("." + path.name + ".updates")
     if os.path.lexists(locator):
@@ -122,7 +125,7 @@ class Session:
             raise Held("keep the destination outside the workspace")
 
     @property
-    def active(self):
+    def active(self) -> bool:
         return bool(self.binding and self.binding["status"] == "approved")
 
     def _save(self, data):
@@ -130,7 +133,7 @@ class Session:
         atomic_file(self.root, self.auth, _record(data), old)
         self.binding = data
 
-    def _profile(self):
+    def _profile(self) -> Profile | Handoff:
         independent(self.path)
         if self.args.screened:
             return checked_handoff(self.path, self.state)
@@ -146,7 +149,7 @@ class Session:
             raise Held("profile state or scratch changed")
         return profile
 
-    def _identity(self, profile):
+    def _identity(self, profile) -> str:
         return fingerprint(
             [
                 "sync-v1",
@@ -180,14 +183,16 @@ class Session:
         if self.campaign and load(self.campaign_path, 64 * 1024**2) != self.campaign:
             raise Held("campaign changed")
 
-    def readings(self, inv):
+    def readings(self, inv) -> dict[str, str]:
         if not self.campaign:
             return {}
+        if not isinstance(self.profile, Profile):
+            raise Held("no API campaign in screened mode")
         from .budget import matching_readings
 
         return matching_readings(self.profile, inv, self.campaign)
 
-    def _install(self, pages, *, dry=True, guard=None):
+    def _install(self, pages, *, dry=True, guard=None) -> dict[str, Any]:
         return publish_updates(
             self.vault,
             pages,
@@ -198,7 +203,7 @@ class Session:
             refresh_only=self.active or self.args.run or self.args.revoke and not dry,
         )
 
-    def revoke(self):
+    def revoke(self) -> dict[str, object]:
         if self.binding["status"] != "revoked":
             self._save({**self.binding, "status": "revoked"})
         try:
@@ -212,7 +217,7 @@ class Session:
                 "reason": "withdrawal_unverified_check_folder_and_receipts",
             }
 
-    def offline(self, *, suspend=False, revoke=False):
+    def offline(self, *, suspend=False, revoke=False) -> dict[str, object]:
         """A missing receipt must never grant ownership of a folder."""
         empty = render_updates(Scope("hindsight", "updates"), (), suspended=True)
         report = self._install(empty)
@@ -237,12 +242,12 @@ class Session:
             "index": report["index"],
         }
 
-    def catching_up(self, summary):
+    def catching_up(self, summary) -> dict[str, object]:
         if self.args.run:
             self.offline(suspend=True)
         return {**summary, "phase": "catching_up", "current": False}
 
-    def finish(self, version, pages, kinds, summary, verify):
+    def finish(self, version, pages, kinds, summary, verify) -> dict[str, object]:
         self.check()
         report = self._install(pages)
         if self.active and report["action"] == "create":
@@ -297,7 +302,7 @@ class Session:
             "suspended": False,
         }
 
-    def reconcile(self):
+    def reconcile(self) -> dict[str, object]:
         if self.args.revoke:
             return self.revoke()
         if self.args.status:
@@ -312,7 +317,7 @@ class Session:
                 else self.args.reviewed_campaign
             )
             if campaign:
-                if self.args.screened:
+                if isinstance(self.profile, Handoff):
                     raise Held("no API campaign in screened mode")
                 self.campaign_path = self.profile.external(Path(campaign).absolute())
                 self.campaign = load(self.campaign_path, 64 * 1024**2)
@@ -321,8 +326,8 @@ class Session:
             self.identity = self._identity(self.profile)
             if self.args.run and self.binding["identity"] != self.identity:
                 raise Held("sync authorization changed")
-            if self.args.screened:
-                space = ScreenedUpdates(self)
+            if isinstance(self.profile, Handoff):
+                space = ScreenedUpdates(self, self.profile)
                 space.data = space.read()
                 return space.cycle(screened_reader(space), self.args.batch)
             with self.profile.connect() as reader:
@@ -338,7 +343,7 @@ class Session:
             raise
 
 
-def _pass(args, path, state):
+def _pass(args, path, state) -> dict[str, object]:
     with exclusive(state):
         try:
             return Session(args, path, state).reconcile()
@@ -348,7 +353,7 @@ def _pass(args, path, state):
             raise
 
 
-def execute(args, emit):
+def execute(args, emit) -> dict[str, object]:
     if (
         (args.follow and not args.run)
         or (

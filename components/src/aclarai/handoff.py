@@ -5,13 +5,14 @@ import math
 import re
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any, Protocol, Self
 from urllib.parse import urlsplit
 
 from aclarai_contracts import Scope
 
 from .drafts import private_file
 from .profile import component, in_vault
-from .workflow import Held, fingerprint
+from .workflow import Held, InventoryReader, fingerprint
 
 HEX = re.compile("[a-f0-9]{64}")
 KEYS = {
@@ -27,22 +28,28 @@ KEYS = {
 }
 
 
-def _unique(pairs):
+def _unique(pairs) -> dict[str, Any]:
     result = dict(pairs)
     if len(result) != len(pairs):
         raise Held("duplicate key")
     return result
 
 
-def load(path, limit=64 * 1024):
+def load(path, limit=64 * 1024) -> Any:
     return json.loads(private_file(path, limit), object_pairs_hook=_unique)
 
 
-def independent(value):
+def independent(value) -> Path:
     path = Path(value)
     if not path.is_absolute() or path.resolve() != path or in_vault(path):
         raise Held("expected physical private path outside notes")
     return path
+
+
+class _ScreeningProvider(Protocol):
+    def screened(
+        self, policy_sha256, journal, previous, persist
+    ) -> InventoryReader: ...
 
 
 @dataclass(frozen=True)
@@ -56,7 +63,7 @@ class Handoff:
     identity: str
 
     @classmethod
-    def read(cls, path):
+    def read(cls, path) -> Self:
         cfg = load(independent(path))
         if set(cfg) != KEYS or type(cfg["schema"]) is not int or cfg["schema"] != 1:
             raise Held("unknown incremental profile")
@@ -120,11 +127,14 @@ class Handoff:
         profile.provider()  # Validate endpoint syntax without opening a socket or reading a token.
         return profile
 
-    def provider(self):
-        return component("hindsight", "HindsightProvider").HindsightProvider(
+    def provider(self) -> _ScreeningProvider:
+        reader: _ScreeningProvider = component(
+            "hindsight", "HindsightProvider"
+        ).HindsightProvider(
             self.scope,
             pages=False,
             base_url=self.settings["base_url"],
             token_file=self.settings["token_file"],
             timeout=180,
         )
+        return reader

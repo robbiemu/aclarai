@@ -67,7 +67,9 @@ def compare_studies(run, root: Path) -> None:
     )
     rows = [first, second]
 
-    def request(_reader, path, params=None, *, body=None, extension=False):
+    def request(
+        _reader, path, params=None, *, body=None, extension=False
+    ) -> dict[str, Any]:
         assert body is None and not extension
         if path == "memories/list":
             assert params["tags"] == ("approved",)
@@ -76,7 +78,7 @@ def compare_studies(run, root: Path) -> None:
 
     reader = ("--profile", "comparison/profile.json")
 
-    def library():
+    def library() -> dict[tuple[str, str], tuple[str, str, list[dict[str, Any]]]]:
         assert run(*reader, "resume")["phase"] == "settled"
         folder = root / "comparison/scratch/Aclarai Generated"
         results = {}

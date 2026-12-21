@@ -790,10 +790,10 @@ class Workspace(WorkspaceCycle[Knowledge]):
         run.queue = queue
         run.replacements = replacements
 
-    def _expired(self, _run):
+    def _expired(self, _run) -> bool:
         return False
 
-    def _ready(self, _run, key):
+    def _ready(self, _run, key) -> bool:
         return key not in self.data["sweep"]["held"]
 
     def _stale(self):
@@ -827,7 +827,7 @@ class Workspace(WorkspaceCycle[Knowledge]):
         completed[key] = entry
         d["remaining"] -= 1
 
-    def _finish(self, run, provider):
+    def _finish(self, run, provider) -> dict[str, object]:
         d = self.data
         inv, version, queue, sweep = run.inventory, run.version, run.queue, d["sweep"]
         d["holds"].update(d.get("retired", {}))
@@ -883,7 +883,7 @@ class Workspace(WorkspaceCycle[Knowledge]):
             "review_seconds": time.monotonic() - run.started,
         }
 
-    def _retry(self, err):
+    def _retry(self, err) -> dict[str, object]:
         d = self.data
         d["phase"] = "retry"
         d["pending"] = {}

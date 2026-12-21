@@ -6,6 +6,7 @@ import os
 import time
 from collections import Counter
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from aclarai_contracts import Evidence, Knowledge, Page, Ref, from_dict
 from aclarai_obsidian import (
@@ -18,7 +19,7 @@ from aclarai_obsidian import (
 )
 
 from . import drafts
-from .handoff import load
+from .handoff import Handoff, load
 from .incremental import DRAFT_RENDERER, IncrementalWorkspace, checked_handoff
 from .profile import component
 from .publication import _links
@@ -30,6 +31,9 @@ from .workflow import (
     WorkspaceCycle,
     fingerprint,
 )
+
+if TYPE_CHECKING:
+    from .sync import Session
 
 
 class GroupCache:
@@ -49,7 +53,7 @@ class GroupCache:
             self.raw = canonical(data)
 
     @staticmethod
-    def key(key, payload, reading=None):
+    def key(key, payload, reading=None) -> str:
         return fingerprint(["groups-v1", PROCESSING, key, payload, reading])
 
     def read(self, key: str) -> tuple[Page, ...]:
@@ -80,7 +84,7 @@ class GroupCache:
         self.raw = new
 
 
-def _assemble(space, selected, records=()):
+def _assemble(space, selected, records=()) -> tuple[dict[str, bytes], dict[str, int]]:
     """Join only current, verified groups, checking links before and after."""
     groups = []
     evidence: dict[Ref, Evidence] = {e.ref: e for e in records}
@@ -115,7 +119,7 @@ def _assemble(space, selected, records=()):
 class ReaderUpdates(WorkspaceCycle[Knowledge]):
     """A full current view, independent of historical scratch and delivery state."""
 
-    def __init__(self, session):
+    def __init__(self, session: Session):
         self.session = session
         self.scope = session.profile.scope
         self.stop = session.stop
@@ -125,7 +129,7 @@ class ReaderUpdates(WorkspaceCycle[Knowledge]):
         self.readings: dict[str, str] = {}
 
     @staticmethod
-    def _version(inv):
+    def _version(inv) -> str:
         # Include native display titles here, as the view renders them anew.
         return fingerprint([inv.scope, inv.evidence, inv.pages, inv.holds])
 
@@ -146,14 +150,15 @@ class ReaderUpdates(WorkspaceCycle[Knowledge]):
         }
         run.queue = [k for k, key in self.keys.items() if key not in self.cache.pins]
 
-    def _expired(self, run):
-        return time.monotonic() - run.started >= self.session.args.seconds
+    def _expired(self, run: Batch) -> bool:
+        seconds: int = self.session.args.seconds
+        return time.monotonic() - run.started >= seconds
 
-    def _ready(self, _run, _key):
+    def _ready(self, _run, _key) -> bool:
         return True
 
     @staticmethod
-    def _verified(provider, refs):
+    def _verified(provider, refs) -> bool:
         return Workspace._verified(provider, refs)
 
     def _stale(self):
@@ -177,7 +182,7 @@ class ReaderUpdates(WorkspaceCycle[Knowledge]):
             pages = assisted
         self.cache.save(self.keys[key], pages)
 
-    def _finish(self, run, provider):
+    def _finish(self, run, provider) -> dict[str, object]:
         self.session.check()
         remaining = len(run.queue) - run.done
         summary = {
@@ -213,12 +218,12 @@ class ReaderUpdates(WorkspaceCycle[Knowledge]):
 class ScreenedUpdates(IncrementalWorkspace):
     """A rolling view of cleared revisions, never a replay of a frozen campaign."""
 
-    def __init__(self, session):
-        super().__init__(session.profile, "drafts", session.args.seconds)
+    def __init__(self, session: Session, profile: Handoff):
+        super().__init__(profile, "drafts", session.args.seconds)
         self.session = session
         self.cache = GroupCache(session.root)
 
-    def _uncached_drafts(self, run):
+    def _uncached_drafts(self, run) -> list[str]:
         return [
             key
             for key, row in self._active().items()
@@ -244,14 +249,16 @@ class ScreenedUpdates(IncrementalWorkspace):
             raise exc
         super()._hold(key, exc)
 
-    def _group(self, key, payload):
+    def _group(self, key, payload) -> tuple[Page, ...]:
         cache_key = self.cache.key(key, payload)
         if cache_key not in self.cache.pins:
             pages = super().references(key, payload, resolve_links=False)
             self.cache.save(cache_key, pages)
         return self.cache.read(cache_key)
 
-    def references(self, key, payload, *, model=None, resolve_links=True):
+    def references(
+        self, key, payload, *, model=None, resolve_links=True
+    ) -> tuple[Page, ...]:
         if model is not None or not resolve_links:
             raise Held("unsupported screened rendering")
         return self.link_pages(self._group(key, payload))
@@ -278,7 +285,7 @@ class ScreenedUpdates(IncrementalWorkspace):
                 raise Held("unsupported draft renderer")
             yield payload, pages
 
-    def _finish(self, run, provider):
+    def _finish(self, run, provider) -> dict[str, object]:
         status = super()._finish(run, provider)
         summary = {
             k: status[k]

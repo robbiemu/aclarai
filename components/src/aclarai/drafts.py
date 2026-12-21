@@ -5,6 +5,7 @@ import os
 import re
 import tempfile
 from pathlib import Path
+from typing import Any
 
 from aclarai_obsidian import atomic_file, basename, canonical, digest
 
@@ -18,7 +19,7 @@ MAX_INPUT = 131_072
 MAX_OUTPUT = 1_048_576
 
 
-def private_file(path: Path, limit: int):
+def private_file(path: Path, limit: int) -> bytes:
     st = path.lstat()
     if (
         not path.is_file()
@@ -65,17 +66,17 @@ def suspend(state):
         write_index(state, SUSPENDED)
 
 
-def _folder(root, key, rev):
+def _folder(root: Path, key, rev) -> Path:
     if not re.fullmatch("[0-9a-f]{64}", key) or not re.fullmatch("[0-9a-f]{64}", rev):
         raise Held("invalid draft reference")
     return root / "drafts" / f"{key}-{rev}"
 
 
-def inspect(root, key, rev, expected=None):
+def inspect(root, key, rev, expected=None) -> dict[str, Any]:
     path = _folder(root, key, rev)
     directory(path.parent)
     directory(path)
-    record = json.loads(private_file(path / "receipt.json", 4096))
+    record: dict[str, Any] = json.loads(private_file(path / "receipt.json", 4096))
     if (
         set(record) != {"key", "revision", "files"}
         or record["key"] != key
@@ -100,7 +101,7 @@ def inspect(root, key, rev, expected=None):
     return record
 
 
-def _markdown(scope, pages):
+def _markdown(scope, pages) -> dict[str, tuple[str, str]]:
     docs = {}
     for page in pages:
         if (
@@ -173,7 +174,7 @@ def _write(path, text):
         os.fsync(stream.fileno())
 
 
-def stage(root, scope, key, rev, payload, render, *, expected, pin):
+def stage(root, scope, key, rev, payload, render, *, expected: str | None, pin) -> str:
     target = _folder(root, key, rev)
     staging = root / "stage"
     pending = _folder(staging, key, rev)
@@ -205,7 +206,7 @@ def stage(root, scope, key, rev, payload, render, *, expected, pin):
     return expected
 
 
-def _prepare(root, pending, scope, key, rev, payload, render):
+def _prepare(root, pending, scope, key, rev, payload, render) -> str:
     if len(canonical([key, payload]).encode()) > MAX_INPUT:
         raise Held("oversized renderer input")
     try:
@@ -228,7 +229,7 @@ def _prepare(root, pending, scope, key, rev, payload, render):
     return fingerprint(manifest)
 
 
-def links(key, rev, record):
+def links(key, rev, record) -> str:
     folder = f"drafts/{key}-{rev}"
     pages = [
         f"[{kind.capitalize()}]({folder}/{name})"

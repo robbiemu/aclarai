@@ -8,6 +8,7 @@ import re
 from collections.abc import Callable
 from pathlib import Path
 
+from aclarai_contracts import Page
 from aclarai_obsidian import atomic_file, canonical, digest
 
 from .chats import _current, _locked, _preview_key, _read, _render
@@ -72,7 +73,9 @@ def prepare_draft(
         }
 
 
-def reviewed_draft(p: Profile, approval: str, head: str, base: str, chats, local):
+def reviewed_draft(
+    p: Profile, approval: str, head: str, base: str, chats, local
+) -> tuple[Page, ...]:
     if not re.fullmatch("[a-f0-9]{64}", approval):
         raise Held("use a reviewed draft digest")
     raw = _read(p.state / f"draft-{approval}.json")
@@ -86,7 +89,7 @@ def reviewed_draft(p: Profile, approval: str, head: str, base: str, chats, local
     ):
         raise Held("draft does not match this collection")
     responses = iter(record["responses"])
-    pages = component("reasoning", "write_chats").write_chats(
+    pages: tuple[Page, ...] = component("reasoning", "write_chats").write_chats(
         chats, local, complete=lambda _: next(responses), limit=len(local)
     )
     output = component("obsidian", "render_chats").render_chats(chats, library=pages)
