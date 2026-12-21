@@ -232,6 +232,30 @@ def test_legacy_graph_reference_accepts_only_the_exact_old_marker(tmp_path):
         assert f.read_text() == damaged
 
 
+def test_a_missing_test_and_a_failed_test_have_different_summaries(run, tmp_path):
+    path = tmp_path / "inspection.json"
+    turn = {"role": "user", "content": "We did not test the roof coating."}
+    chat = {"id": "inspection", "title": "Roof coating", "messages": [turn]}
+    path.write_text(json.dumps(chat))
+    run("init")
+    run("import", path)
+    run("publish", "--vault", "Vault")
+    folder = tmp_path / "Vault/aclarai"
+    (first,) = folder.glob("Summary-*.md")
+    before = first.read_text()
+    assert "missing evidence" in before and "unsuccessful" not in before
+    assert "#turn-1" in before
+
+    turn["content"] = "We tested the roof coating. The test failed."
+    path.write_text(json.dumps(chat))
+    revised = run("import", path, "--update")
+    preview = (tmp_path / ".aclarai" / revised["preview"]).parent
+    (second,) = preview.glob("Summary-*.md")
+    assert "unsuccessful" in second.read_text() and "#turn-1" in second.read_text()
+    assert "missing evidence" not in second.read_text()
+    assert first.read_text() == before
+
+
 def test_collection_review_preserves_prior_preview_and_links(run, tmp_path):
     path = save_example(run, tmp_path)
     run("init")
