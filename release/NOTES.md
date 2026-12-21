@@ -1,10 +1,14 @@
-# aclarai 0.4.1 beta
+# aclarai 0.5.0 beta
 
 Read summaries across exported AI conversations and follow each point to a speaker and turn. Concept pages collect examples and limits. Subject pages explain what connects the concepts. Local writing requires no model, Claimify, reader or API key. It works best with explicit statements in English. Review conclusions against their sources.
 
+## Keep Hindsight references up to date
+
+Preview a verified collection and approve ongoing updates to a separate `Aclarai Updates/` folder in Obsidian. The client can then check in the foreground, reuse intact groups and update the connected summaries, concepts, topics and subjects. It can reuse matching reviewed readings and makes no new paid calls. A dedicated screened endpoint also supports eligible changes after an approved historical campaign. See `components/SYNC.md` in the kit. Existing imports and one-time deliveries keep their own files.
+
 ## Try the sample
 
-Use standard CPython 3.11–3.14 on macOS or Linux. Verify the approved SHA-256 and provenance of `aclarai-0.4.1-offline.zip` before extracting it outside your vault. From the extracted kit, run the following.
+Use standard CPython 3.11–3.14 on macOS or Linux. Verify the approved SHA-256 and provenance of `aclarai-0.5.0-offline.zip` before extracting it outside your vault. From the extracted kit, run the following.
 
 ```sh
 python3 -I -B verify.py
@@ -31,6 +35,6 @@ Open `Vault/aclarai/Index.md`. Two chats about a school rain garden produce elev
 - Select `neo4j.txt` for an initialized graph partition, `extraction.txt` for the optional Claimify API or `full.txt` for all client capabilities. The server extension remains a separate administrator installation.
 - From 0.4.0 chat workspaces run `aclarai review` and inspect the new preview before publishing again. The previous preview stays private.
 - Reader summaries now share concept and subject pages across groups. Older readers retain their existing scratch references. After a settled pass, find the combined copy at the `library` path under private state.
-- The host, reasoning, editor and Obsidian packages use 0.4.1. The other six distributions remain at 0.4.0. All use contracts API 1. This release line keeps full-inventory reconciliation and reviewed Hindsight folder delivery. Earlier 0.3.0 source variants are distinct. Take a verified cold backup, reconcile any API ledger and retain the original environment for rollback.
+- The host, Obsidian, Hindsight reader and administrator extension use 0.5.0. Reasoning and editor stay at 0.4.1. Contracts, import, Neo4j and Claimify stay at 0.4.0. All use contract API 1. Keep a verified cold backup, reconcile any API ledger and retain the previous environment for rollback.
 
 The verified kit includes `docs/chat-exports.md`, `docs/migration.md` and a reader guide in `components/README.md`. The manifest records the matching [host source](https://github.com/robbiemu/aclarai) commit. The release asset set includes the source distribution, wheel, offline kit, compatibility manifest and `SHA256SUMS`.

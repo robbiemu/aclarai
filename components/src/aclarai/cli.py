@@ -21,8 +21,16 @@ def emit(value):
 
 
 def run(args) -> object:
-    if args.command not in {"doctor", "stop"}:
+    if args.command not in {"doctor", "stop", "incremental"}:
         check_installation()
+    if args.command == "incremental":
+        from .incremental import execute
+
+        return execute(args)
+    if args.command == "sync":
+        from .sync import execute as sync
+
+        return sync(args, emit)
     if args.command == "init":
         return initialize(args)
     if args.command == "example":
@@ -180,6 +188,66 @@ class _Parser(argparse.ArgumentParser):
         )
 
 
+def _add_sync(commands):
+    cmd = commands.add_parser(
+        "sync", help="Hindsight only, preview or maintain an approved Obsidian folder"
+    )
+    cmd.add_argument(
+        "--vault", required=True, help="absolute path to an existing Obsidian vault"
+    )
+    cmd.add_argument(
+        "--screened", action="store_true", help="use an initialized incremental handoff"
+    )
+    action = cmd.add_mutually_exclusive_group()
+    action.add_argument(
+        "--approve",
+        metavar="DIGEST",
+        help="approve the preview and future local refreshes",
+    )
+    action.add_argument(
+        "--run", action="store_true", help="refresh a previously approved folder"
+    )
+    action.add_argument(
+        "--revoke",
+        action="store_true",
+        help="remove verified references and disable refreshes offline",
+    )
+    action.add_argument(
+        "--status", action="store_true", help="check local receipts offline"
+    )
+    cmd.add_argument(
+        "--reviewed-campaign",
+        metavar="FILE",
+        help="ordinary readers only, original bound estimate with validated results",
+    )
+    cmd.add_argument(
+        "--batch", type=int, default=32, help="maximum new groups per pass"
+    )
+    cmd.add_argument(
+        "--seconds",
+        type=int,
+        default=360,
+        help="time limit for starting new groups per pass",
+    )
+    cmd.add_argument(
+        "--cycles",
+        type=int,
+        default=0,
+        help="return after N passes, even during catch-up",
+    )
+    cmd.add_argument(
+        "--follow",
+        action="store_true",
+        help="keep polling in the foreground with --run",
+    )
+    cmd.add_argument(
+        "--interval",
+        type=float,
+        default=60,
+        help="seconds between checks while following",
+    )
+
+
 def main() -> int:
     os.umask(0o077)
     parser = _Parser(
@@ -256,6 +324,33 @@ def main() -> int:
         )
         cmd.add_argument("--interval", type=float, default=10)
         cmd.add_argument("--follow", action="store_true")
+    _add_sync(commands)
+    handoff = commands.add_parser(
+        "incremental", help="one screened private reconciliation pass"
+    )
+    mode = handoff.add_mutually_exclusive_group(required=True)
+    mode.add_argument(
+        "--initialize",
+        action="store_true",
+        help="verify the frozen manifest and initialize new state offline",
+    )
+    mode.add_argument(
+        "--status", action="store_true", help="report local aggregate status only"
+    )
+    mode.add_argument(
+        "--mode",
+        choices=("track", "drafts"),
+        help="track changes or also stage private drafts",
+    )
+    handoff.add_argument(
+        "--batch", type=int, default=32, help="maximum bundles per pass (1–32)"
+    )
+    handoff.add_argument(
+        "--seconds",
+        type=int,
+        default=360,
+        help="stop starting bundles after 1–360 seconds",
+    )
     estimate = commands.add_parser(
         "estimate", help="calculate costs without contacting a paid service"
     )
@@ -355,7 +450,10 @@ def main() -> int:
         return (
             2
             if isinstance(result, dict)
-            and (result.get("phase") == "retry" or result.get("held"))
+            and (
+                result.get("phase") in {"retry", "held", "partial"}
+                or result.get("held")
+            )
             else 0
         )
     except Exception as exc:

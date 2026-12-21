@@ -1,19 +1,19 @@
-# Install aclarai 0.4.1 offline
+# Install aclarai 0.5.0 offline
 
 The client turns exported conversations into a linked Markdown vault. It works on standard CPython 3.11–3.14 on macOS or Linux. Use a local filesystem with Unix permissions, hard links and exclusive directory renames and swaps. Obsidian is optional.
 
 ## Check the archive
 
-Obtain `aclarai-0.4.1-offline.zip` and the approved checksum for the exact build. Confirm the source revision and build provenance independently. Before extracting or running any file, compare the entire archive's SHA-256 with the trusted value. A checksum obtained only from the same untrusted download is insufficient.
+Obtain `aclarai-0.5.0-offline.zip` and the approved checksum for the exact build. Confirm the source revision and build provenance independently. Before extracting or running any file, compare the entire archive's SHA-256 with the trusted value. A checksum obtained only from the same untrusted download is insufficient.
 
 ```sh
-python3 -I -c 'import hashlib, sys; print(hashlib.file_digest(open(sys.argv[1], "rb"), "sha256").hexdigest())' aclarai-0.4.1-offline.zip
+python3 -I -c 'import hashlib, sys; print(hashlib.file_digest(open(sys.argv[1], "rb"), "sha256").hexdigest())' aclarai-0.5.0-offline.zip
 ```
 
 If the digest matches, extract into a fresh directory outside any vault or source checkout. The ZIP contains files at its root.
 
 ```sh
-python3 -I -m zipfile -e aclarai-0.4.1-offline.zip aclarai-kit
+python3 -I -m zipfile -e aclarai-0.5.0-offline.zip aclarai-kit
 cd aclarai-kit
 ```
 
@@ -66,6 +66,7 @@ For a reader workspace, run `aclarai init --backend hindsight --no-incorporation
 When upgrading, stop any follower and save a verified cold backup of the complete private workspace. Preserve the old environment. Select the same reader extra as before, keep the original profile and paths, and skip `init`. Use `compatibility.json` for source revisions. The following guides are included in the verified archive.
 
 - [Supported exports, maintenance and troubleshooting](../docs/chat-exports.md)
+- [Keep a Hindsight folder current](../components/SYNC.md) or [start with a screened historical campaign](../components/SYNC.md#screened-incremental-handoff)
 - [Reader setup, delivery and recovery](../components/README.md#read-an-existing-hindsight-bank)
 - [Upgrades and rollback](../docs/migration.md)
 - [Optional Hindsight spending controls](../components/SPENDING.md)

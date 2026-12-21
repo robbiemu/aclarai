@@ -10,6 +10,7 @@
 
 - [Hindsight setup](../components/README.md#read-an-existing-hindsight-bank) and [Neo4j setup](../components/README.md#read-a-neo4j-partition) require separate, restricted sources.
 - [Reconcile a reader and review proposed edits](../components/README.md#reader-commands). See [Hindsight folder delivery](../components/README.md#delivery-to-an-existing-vault) for the separate, one-time installation into Obsidian.
+- [Maintain a Hindsight folder](../components/SYNC.md), including the [screened campaign workflow](../components/SYNC.md#screened-incremental-handoff).
 - [Recover a reader workspace and inspect evidence history](../components/README.md#recovery-and-verification).
 - [Upgrade and roll back](migration.md). [Review potential API spending](../components/SPENDING.md) before separately authorizing external inference.
 
@@ -21,4 +22,4 @@
 
 ### Legacy service archive
 
-The older [architecture notes](arch), [component descriptions](components), [guides](guides), [tutorials](tutorials), [Compose instructions](DOCKER_COMPOSE_USAGE.md) and [environment reference](ENVIRONMENT_CONFIGURATION.md) describe the earlier multi-service application or design proposals. They can involve databases, background jobs and paid models. Use the client guides above for 0.4.0.
+The older [architecture notes](arch), [component descriptions](components), [guides](guides), [tutorials](tutorials), [Compose instructions](DOCKER_COMPOSE_USAGE.md) and [environment reference](ENVIRONMENT_CONFIGURATION.md) describe the earlier multi-service application or design proposals. They can involve databases, background jobs and paid models. Use the client guides above for 0.5.0.

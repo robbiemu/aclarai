@@ -8,7 +8,7 @@ aclarai runs locally on the files you choose. The default install needs no accou
 
 Use standard CPython 3.11–3.14 on macOS or Linux with a local filesystem that supports private permissions and atomic directory swaps. Work outside a vault or synced folder. Obsidian is optional.
 
-This branch prepares the **0.4.1 beta candidate**. Use the matching `aclarai-0.4.1-offline.zip` from a trusted build. Check its [SHA-256 before extracting](release/OFFLINE.md), then start in the extracted directory. If you are building from source, follow the [maintainer guide](release/README.md).
+This branch prepares the **0.5.0 beta candidate**. Use the matching `aclarai-0.5.0-offline.zip` from a trusted build. Check its [SHA-256 before extracting](release/OFFLINE.md), then start in the extracted directory. If you are building from source, follow the [maintainer guide](release/README.md).
 
 ```sh
 python3 -I -B verify.py
@@ -64,7 +64,9 @@ Repeat with a new export. Unchanged chats are reused. Review revisions before `a
 
 If you already have an authorized Hindsight reader, install `requirements/hindsight.txt` in place of `default.txt` in a fresh environment. For delivery, follow the [reader setup](components/README.md#read-an-existing-hindsight-bank) in a separate, empty directory and use `aclarai init --backend hindsight --no-incorporation`. A restricted reader supplies facts, observations and optionally verified Pages. Keep the token in a private file. Run `aclarai doctor --offline` before connecting.
 
-A complete scan brings related findings together on concept and subject pages. Inspect the scratch copy and its evidence, then approve a [one-time delivery](components/README.md#delivery-to-an-existing-vault) to an existing Obsidian vault. Choose a separate folder such as `Hindsight/Generated` to keep the `aclarai/` chat folder intact. Following a bank updates scratch only. Existing Hindsight profiles still select Hindsight when the extra is installed.
+When a new trial changes a result, aclarai can refresh the source summary and the pages that connect it to other trials. [Preview a maintained folder](components/SYNC.md) in private state. After approval, `aclarai sync --vault "$VAULT" --run --follow` keeps **`Aclarai Updates/`** current while the command runs. New and revised groups use local synthesis. Every check still reads the full authorized scope.
+
+For a fixed snapshot, choose [one-time delivery](components/README.md#delivery-to-an-existing-vault) to a separate folder such as `Hindsight/Generated`. Existing imports and chat notes keep their own links. For a historical campaign with a dedicated screened endpoint, [publish only eligible updates](components/SYNC.md#screened-incremental-handoff).
 
 | Optional installation | What it adds |
 | --- | --- |

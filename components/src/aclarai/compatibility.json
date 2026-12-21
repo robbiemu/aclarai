@@ -5,8 +5,8 @@
     "aclarai": {
       "repo": "aclarai",
       "path": "components",
-      "version": "0.4.1",
-      "tag": "v0.4.1",
+      "version": "0.5.0",
+      "tag": "v0.5.0",
       "module": "aclarai.cli",
       "callables": [
         "main"
@@ -47,21 +47,24 @@
     "aclarai-obsidian": {
       "repo": "aclarai-obsidian",
       "path": ".",
-      "version": "0.4.1",
-      "tag": "v0.4.1",
+      "version": "0.5.0",
+      "tag": "v0.5.0",
       "module": "aclarai_obsidian",
       "callables": [
         "Publisher",
         "render_chats",
         "publish_chats",
-        "publish_library"
+        "publish_library",
+        "render_updates",
+        "publish_updates",
+        "update_target"
       ]
     },
     "aclarai-hindsight": {
       "repo": "aclarai-hindsight",
       "path": ".",
-      "version": "0.4.0",
-      "tag": "v0.4.0",
+      "version": "0.5.0",
+      "tag": "v0.5.0",
       "module": "aclarai_hindsight",
       "callables": [
         "HindsightProvider",
@@ -71,12 +74,15 @@
     "aclarai-hindsight-server": {
       "repo": "aclarai-hindsight",
       "path": "server",
-      "version": "0.4.0",
-      "tag": "v0.4.0",
+      "version": "0.5.0",
+      "tag": "v0.5.0",
       "module": "aclarai_hindsight_server",
       "callables": [
         "Relationships",
-        "BankTables"
+        "BankTables",
+        "Screening",
+        "ScreeningContext",
+        "ScreeningStore"
       ]
     },
     "aclarai-neo4j": {

@@ -1,5 +1,12 @@
 # aclarai changelog
 
+## 0.5.0 · Maintain a Hindsight collection in Obsidian
+
+- Preview and approve a separate `Aclarai Updates/` folder. Run one check or follow changes in the foreground. Reuse verified source groups and rebuild the linked summaries, subjects, topics and concepts.
+- Keep earlier deliveries intact. Reuse exact, validated model readings from a bound campaign when selected. Generate new or revised groups locally.
+- Add screened change tracking, private drafts and a separately approved view for historical campaigns. Preserve the earlier handoff's evidence keys and receipts.
+- Keep chat exports as the default. The host, Obsidian, Hindsight reader and administrator extension use 0.5.0. Reasoning and editor stay at 0.4.1. Contracts, import, Neo4j and Claimify stay at 0.4.0. All use contract API 1.
+
 ## 0.4.1 · Restored higher-tier documentation
 
 - Import and review now include summary, concept and subject pages with citations to turns. Rebuild an intact 0.4.0 preview with `review` before publishing.

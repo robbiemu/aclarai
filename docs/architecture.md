@@ -1,6 +1,6 @@
 # How aclarai builds a vault
 
-The installed `aclarai` command coordinates one source per workspace. A new workspace holds local exports. A reader workspace selects an existing Hindsight bank or Neo4j partition. The [package manifest](../components/src/aclarai/compatibility.json) records the exact versions and required functions for each capability. All packages in the 0.4.1 set share contract API 1.
+The installed `aclarai` command coordinates one source per workspace. A new workspace holds local exports. A reader workspace selects an existing Hindsight bank or Neo4j partition. The [package manifest](../components/src/aclarai/compatibility.json) records the exact versions and required functions for each capability. All packages in the 0.5.0 set share contract API 1.
 
 ## Local conversations
 
@@ -18,7 +18,13 @@ An explicit reader workspace reconciles full inventories and rechecks evidence b
 
 Each source keeps its own summary and exact checkpoint. After a full pass, `consolidate_references` builds shared concept and subject pages from the verified source groups. A derived observation can join sources without adding another independent finding. Native Pages retain their own identities. On new workspaces the publisher swaps the complete collection into scratch. Older workspaces keep their original links and a separate preview under private state.
 
-Hindsight additionally supports native Page verification, local evidence history and one-time reviewed delivery from generated-only scratch. Neo4j retains partitioned reads, independent writes for authorized applications and legacy graph helpers. Both readers can maintain scratch output. No follower automatically updates an external vault.
+Hindsight supports native Page verification, local evidence history and one-time delivery from generated-only scratch. Neo4j retains partitioned reads, independent writes for authorized applications and legacy graph helpers. Both readers can maintain scratch output through `follow`.
+
+### From a Hindsight change to an updated page
+
+The [sync command](../components/SYNC.md) has its own approval, checkpoint and output folder. It shares the bounded scan loop, evidence grouping and link checks with the ordinary reader. A private cache stores unresolved groups keyed by source content and any exact reviewed reading. The host rechecks citations, reuses intact groups and recomputes the combined view. The publisher checks the prior set and stages a complete replacement outside the vault. It rechecks the source before swapping the owned directory. Processing is incremental at the group level. Reads and final assembly still cover the full selection.
+
+The optional [screened path](../components/SYNC.md#screened-incremental-handoff) uses a separate historical campaign profile. It evaluates receipt history and eligibility before requesting fact text. Matching historical work stays frozen. A new staged group can cite an eligible historical fact as support. A missing or disputed group stays out of the view. Private draft receipts and the original campaign survive later changes.
 
 ## Who owns each step
 
@@ -30,7 +36,7 @@ Hindsight additionally supports native Page verification, local evidence history
 | [aclarai-reasoning](https://github.com/robbiemu/aclarai-reasoning) | Chat digests, Tier 2 summaries, Tier 3 concepts and subjects, evidence comparison and optional writing |
 | [aclarai-obsidian](https://github.com/robbiemu/aclarai-obsidian) | Markdown rendering, folder receipts, safe publication, edit journals and rollback |
 | [aclarai-editor](https://github.com/robbiemu/aclarai-editor) | In-memory transformations and proposals for local review in reader workspaces |
-| [aclarai-hindsight](https://github.com/robbiemu/aclarai-hindsight) | Optional scoped reader and evidence continuity. A separate administrator package supplies reviewed relationships. |
+| [aclarai-hindsight](https://github.com/robbiemu/aclarai-hindsight) | Optional scoped reader and evidence continuity. A separate administrator package supplies screened projections and reviewed relationships. |
 | [aclarai-neo4j](https://github.com/robbiemu/aclarai-neo4j) | Optional graph reader, independent writer, provenance and graph tools |
 | [aclarai_claimify](https://github.com/robbiemu/aclarai_claimify) | Optional raw claim extraction with an injected completion model and separate expert tooling |
 

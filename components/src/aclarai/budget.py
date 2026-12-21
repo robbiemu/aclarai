@@ -438,6 +438,39 @@ def validated_readings(
     return readings
 
 
+def matching_readings(
+    profile: Profile, inventory: Inventory, manifest: _Manifest
+) -> dict[str, str]:
+    """Reuse individual, unchanged jobs from one fully reviewed campaign.
+
+    The *original* manifest must still bind to its ledger. Recomputing the job
+    IDs under that exact policy pins the group, evidence, prompt and settings.
+    A new snapshot can subtract or add groups without transferring an approval.
+    This path has no dispatch, key lookup or budget initialization.
+    """
+    if (
+        manifest.get("scope") != to_dict(profile.scope)
+        or inventory.scope != profile.scope
+        or not manifest.get("campaign")
+        or manifest.get("transport") != "openai"
+        or manifest.get("model") != MODEL
+    ):
+        raise Held("expected the original reviewed campaign for this scope")
+    with closing(Ledger.for_run(profile, manifest.copy())) as ledger:
+        reviewed = ledger.reviewed_results()
+    _, tasks = prepare(inventory, manifest["policy"])
+    readings = {}
+    for job in reviewed.keys() & tasks.keys():
+        name, records, prompt = tasks[job]
+        value = reviewed[job]
+        if manifest["prompt_hashes"][job] != fingerprint(prompt) or not intact(
+            profile.state / (job + ".draft.json"), _drafts(records, name, value)
+        ):
+            raise Held("matching campaign draft changed")
+        readings[name] = value
+    return readings
+
+
 def run_approved(
     profile, reader, plan, approval, key_file, stage, *, transport=None
 ) -> dict[str, int | str]:

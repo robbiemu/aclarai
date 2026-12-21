@@ -96,6 +96,7 @@ def user_guides() -> dict[str, bytes]:
         "docs/migration.md": "docs/migration.md",
         "components/README.md": "components/README.md",
         "components/SPENDING.md": "components/SPENDING.md",
+        "components/SYNC.md": "components/SYNC.md",
         "components/estimate.example.json": "components/estimate.example.json",
     }
     guides = {}
@@ -113,12 +114,19 @@ def user_guides() -> dict[str, bytes]:
                 "https://github.com/robbiemu/aclarai/blob/main/release/README.md",
             )
         elif name == "components/README.md":
-            text = text.replace(
-                "https://github.com/robbiemu/aclarai/blob/main/components/SPENDING.md",
-                "SPENDING.md",
-            ).replace(
-                "[project documentation](https://github.com/robbiemu/aclarai)",
-                "[chat documentation](../docs/chat-exports.md)",
+            text = (
+                text.replace(
+                    "https://github.com/robbiemu/aclarai/blob/main/components/SPENDING.md",
+                    "SPENDING.md",
+                )
+                .replace(
+                    "https://github.com/robbiemu/aclarai/blob/main/components/SYNC.md",
+                    "SYNC.md",
+                )
+                .replace(
+                    "[project documentation](https://github.com/robbiemu/aclarai)",
+                    "[chat documentation](../docs/chat-exports.md)",
+                )
             )
         guides[name] = text.encode("utf-8")
     return guides

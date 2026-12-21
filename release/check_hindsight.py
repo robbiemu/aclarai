@@ -43,11 +43,17 @@ def check(root: Path, wheels: Path, cache: Path | None) -> None:
         "aclarai-hindsight",
         {"disposable.py", "disposable_server.py", "test_disposable.py"},
     )
+    fixtures(wheels, tests, "aclarai-hindsight-server", {"test_routes.py"})
     fixtures(
         wheels,
         tests,
         "aclarai",
-        {"scenarios.py", "installed_hindsight.py", "installed_continuity.py"},
+        {
+            "scenarios.py",
+            "installed_hindsight.py",
+            "installed_continuity.py",
+            "installed_incremental.py",
+        },
     )
     env = {
         "HOME": str(root),
@@ -119,13 +125,15 @@ def check(root: Path, wheels: Path, cache: Path | None) -> None:
         "-p",
         "no:cacheprovider",
         "test_disposable.py",
+        "test_routes.py",
         ACLARAI_TEST_DISPOSABLE="1",
     )
-    if "2 passed" not in summary or "skipped" in summary:
+    if "5 passed" not in summary or "skipped" in summary:
         raise RuntimeError("missing server checks")
     print("Disposable provider and extension tests passed", flush=True)
     for command in (
         (server, "-B", tests / "installed_hindsight.py", cli),
+        (server, "-B", tests / "installed_incremental.py", cli),
         (server, "-I", "-B", tests / "installed_continuity.py", "--disposable"),
     ):
         result = json.loads(run(*command).strip().splitlines()[-1])

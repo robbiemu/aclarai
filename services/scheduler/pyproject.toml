@@ -10,7 +10,7 @@ description = "Service for running scheduled background tasks."
 dependencies = [
     "aclarai-neo4j==0.4.0",
     "aclarai-editor==0.4.1",
-    "aclarai-obsidian==0.4.1",
+    "aclarai-obsidian==0.5.0",
     "aclarai-reasoning[clustering]==0.4.1",
     "aclarai-shared",
     "numpy>=1.26",

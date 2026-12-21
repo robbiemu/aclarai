@@ -125,7 +125,7 @@ def validate_sdist(
                 }
                 or (
                     folder.startswith("aclarai-")
-                    and name in {"SPENDING.md", "estimate.example.json"}
+                    and name in {"SPENDING.md", "SYNC.md", "estimate.example.json"}
                 )
                 or resource_allowed(name.removeprefix("src/")),
                 f"unexpected source resource {name}",

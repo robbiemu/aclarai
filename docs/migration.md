@@ -1,8 +1,8 @@
 # Upgrade and rollback
 
-## Choose the matching 0.4.1 installation
+## Choose the matching 0.5.0 installation
 
-Use a fresh environment and the [verified kit](../release/OFFLINE.md). The host, reasoning, Obsidian and editor packages use **0.4.1**. The other six distributions remain at 0.4.0. All use contract API 1. The new number avoids reusing the 0.3.0 label for two different source lines. The unmerged incremental Hindsight work is outside this candidate. Readers still reconcile full authorized inventories.
+Use a fresh environment and the [verified kit](../release/OFFLINE.md). The host, Obsidian, Hindsight reader and administrator extension use 0.5.0. Reasoning and editor stay at 0.4.1. Contracts, import, Neo4j and Claimify stay at 0.4.0. All use contract API 1. The two earlier 0.3.0 builds had different uses. Identify your workspace by its profile and files before switching.
 
 | Earlier use | Kit file | Workspace action |
 | --- | --- | --- |
@@ -13,11 +13,21 @@ Use a fresh environment and the [verified kit](../release/OFFLINE.md). The host,
 
 Hindsight moved out of the default installation. An explicit reader profile with a missing extra fails diagnostics. Install the matching profile in a new environment. Never replace it with a chat profile to clear the error. New Hindsight setup scripts must include `init --backend hindsight` before reader options. The `importers` extra is an alias for the default capabilities. `claimify` selects extraction.
 
+## Coming from 0.4.1
+
+Keep the chat workspace and generated folder intact. The same chat pipeline, reader summaries, concepts, topics and subjects remain available. Continue using `review` and `publish` for chats. Installing the new client leaves previously delivered folders unchanged. Activate [maintained Hindsight updates](../components/SYNC.md) separately if wanted.
+
 ## Upgrade a 0.4.0 chat collection
 
 Back up the workspace and published folder. Activate the new default environment and run `aclarai status` in the existing workspace. If it reports `upgrade_available`, run `aclarai review`. This checks the original preview and prepares the new one from the saved conversations. An unchanged import also prepares the new view. The old preview stays available. A missing or edited preview needs investigation. Keep it and restore a consistent backup if necessary.
 
 Read the new summary, concept and subject pages at the reported preview path. Run `aclarai publish --vault Vault --dry-run` with your original destination and then repeat without `--dry-run` to refresh the intact generated folder. Until publication, the vault stays as it was.
+
+## Identify your Hindsight workspace
+
+- An ordinary reader profile has `scope` and `connection`. The reviewed delivery build of 0.3.0 belongs here. Follow the upgrade steps below. An existing generated-only profile can preview [a separate maintained collection](../components/SYNC.md#preview-an-ordinary-reader). Keep the original delivery and receipt. For an existing API campaign, read the [exact matching rules](../components/SYNC.md#use-earlier-reviewed-interpretations).
+- A screened development handoff has `campaign`, `manifest` and `policy_sha256`. Use the [screened handoff instructions](../components/SYNC.md#screened-incremental-handoff) instead of ordinary reader commands. Keep the original private profile, hidden locator, full checkpoint, manifest and binding together. Do not initialize again. Check `incremental --status` offline first. After authorization, use `incremental --mode track` and compare the frozen, listed and held counts. Version 0.5.0 keeps the original evidence keys and verifies earlier bundles without overwriting them. Review the new rendering separately.
+- A previous import by itself does not establish a screened campaign. Never invent a cutoff, regenerate missing receipts or use an unrestricted reader to bypass a blocked selection.
 
 ## Before switching readers
 
@@ -46,7 +56,7 @@ From 0.2.0, inspect recomputed excerpts before approving publication. Preserve a
 
 With permission to read the same source, run `doctor` and `preview` using the same absolute launcher and profile. Compare scope, holds, pending decisions, sample histories and generated files. For a bounded restart use `resume --batch 1 --cycles 1`. Inspect the result and continue with `resume` only when it is correct. Repeating a settled inventory should process zero units.
 
-Legacy 1.x clients, unrelated schemas and changes of provider need an explicit migration plan. No compatibility is assumed for unmerged development state. A new scan of the current bank cannot reconstruct previously deleted facts or approvals. A relocated workspace fails its binding check. Review changes in `lineage` and confirm the exact occurrence before recording `same`. Identical text is insufficient.
+Legacy 1.x clients, unrelated schemas and changes of provider need an explicit migration plan. Compatibility for the earlier screened handoff is limited to its documented schema and intact pinned receipts. A new scan of the current bank cannot reconstruct previously deleted facts or approvals. A relocated workspace fails its binding check. Review changes in `lineage` and confirm the exact occurrence before recording `same`. Identical text is insufficient.
 
 ### Find the combined reader collection
 
@@ -54,7 +64,7 @@ Existing checkpoints can have incoming links from reviewed edits. The upgrade ke
 
 Some 0.3.0 Neo4j references carry the older `hindsight-generated` marker. Keep those files intact. The reader recognizes the exact old format, checks the saved fingerprint and uses the current marker in the combined preview.
 
-An existing delivery stays unchanged. Retain the original workspace and receipt even after withdrawal. Each workspace can approve one delivery. For a different set of files use a new Hindsight workspace set up with `--no-incorporation`. Plan and inspect the combined collection again. Choose a folder that does **not yet exist** inside an existing Obsidian vault. Even an empty existing folder blocks [delivery](../components/README.md#delivery-to-an-existing-vault).
+An existing delivery stays unchanged. Retain the original workspace and receipt even after withdrawal. Each workspace can approve one fixed delivery. For another fixed set of files use a new Hindsight workspace set up with `--no-incorporation`. Plan and inspect the combined collection again. Choose a folder that does **not yet exist** inside an existing Obsidian vault. Even an empty existing folder blocks [delivery](../components/README.md#delivery-to-an-existing-vault).
 
 ## Special cases
 
@@ -65,7 +75,7 @@ An existing delivery stays unchanged. Retain the original workspace and receipt 
 
 ## Roll back a reader
 
-1. Stop the new process. Save its complete tree and account for later edits, provider changes and spend. If an individual paragraph group must be reversed, use the applying version's `rollback APPROVAL_DIGEST`. Explicitly reconcile any conflicts or renamed targets. That command reverses only the edit.
+1. Stop the new process. If updates were enabled, [revoke them](../components/SYNC.md#check-status-or-turn-off-updates) with the new client. Preserve the hidden locator files and any edited folder separately. Save its complete tree and account for later edits, provider changes and spend. If an individual paragraph group must be reversed, use the applying version's `rollback APPROVAL_DIGEST`. Explicitly reconcile any conflicts or renamed targets. That command reverses only the edit.
 2. Set the candidate tree aside intact. Restore the complete old backup into **empty original locations** and verify all hashes, modes and paths before invoking the old environment. Reconcile later human contributions and external outcomes before any resumption. Keep an uncertain paid campaign stopped.
 3. Check the old client's status, review, holds, a sample `lineage` and generated files. Verify a small authorized reconciliation before normal polling. If any file, history or binding is missing, stop and recover from backup. Avoid overlays, old clients on newer state and automatic deletion of last-good files.
 

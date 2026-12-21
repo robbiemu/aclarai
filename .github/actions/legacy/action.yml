@@ -44,7 +44,7 @@ runs:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       with:
         repository: robbiemu/aclarai-obsidian
-        ref: 7566012d856cf8e5d3af96fde1765d5183ae8ce2
+        ref: ea5b3b3350fa04aa964ec5fe60bd2fb168340c58
         path: .release-inputs/aclarai-obsidian
         persist-credentials: false
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1

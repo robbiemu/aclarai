@@ -1,10 +1,10 @@
-# aclarai 0.4.1
+# aclarai 0.5.0
 
 Turn exported AI conversations into a Markdown vault. Read a project summary, see how concepts fit together under a subject and trace each point to the original speaker. Import later exports to update the same collection. The default workflow runs locally without a model, database, account or memory service.
 
 ## Start with a local export
 
-Use standard CPython 3.11–3.14 on macOS or Linux. Work outside any vault, on a local filesystem with private permissions, hard links and atomic directory swaps. Obsidian is optional. For this beta candidate, verify the SHA-256 of `aclarai-0.4.1-offline.zip` against a trusted build record before extracting it. From the extracted kit, run the following commands.
+Use standard CPython 3.11–3.14 on macOS or Linux. Work outside any vault, on a local filesystem with private permissions, hard links and atomic directory swaps. Obsidian is optional. For this beta candidate, verify the SHA-256 of `aclarai-0.5.0-offline.zip` against a trusted build record before extracting it. From the extracted kit, run the following commands.
 
 ```sh
 python3 -I -B verify.py
@@ -40,14 +40,14 @@ Import prepares summaries (Tier 2), then concept and subject pages (Tier 3) wher
 
 ## Choose optional features
 
-Install **one** requirements file in place of `default.txt` in the kit instructions. The corresponding pip extras below apply to the matching 0.4.1 wheel set. Keep each workspace on one source. Installing extra packages leaves `aclarai init` in local chat mode.
+Install **one** requirements file in place of `default.txt` in the kit instructions. The corresponding pip extras below apply to the matching 0.5.0 wheel set. Keep each workspace on one source. Installing extra packages leaves `aclarai init` in local chat mode.
 
 | Kit file | Matching package | Additional use |
 | --- | --- | --- |
-| `hindsight.txt` | `aclarai[hindsight]==0.4.1` | Read an existing authorized memory bank |
-| `neo4j.txt` | `aclarai[neo4j]==0.4.1` | Read an initialized graph partition |
-| `extraction.txt` | `aclarai[extraction]==0.4.1` | Extract candidates through the Python API |
-| `full.txt` | `aclarai[full]==0.4.1` | All three client features |
+| `hindsight.txt` | `aclarai[hindsight]==0.5.0` | Read an existing authorized memory bank |
+| `neo4j.txt` | `aclarai[neo4j]==0.5.0` | Read an initialized graph partition |
+| `extraction.txt` | `aclarai[extraction]==0.5.0` | Extract candidates through the Python API |
+| `full.txt` | `aclarai[full]==0.5.0` | All three client features |
 
 The optional Python function `aclarai.raw.import_source` returns a document with source spans for raw graph inputs. Install extraction and inject an explicit completion configuration for candidates. A supplied model may transmit data or incur charges. See [Claimify](https://github.com/robbiemu/aclarai_claimify). No graph writes or model calls run automatically. Existing memory bypasses extraction. Optimization and server administration are separate.
 
@@ -67,7 +67,7 @@ Setup makes no connection. `doctor --offline` checks versions, private paths and
 
 Omit `--no-pages` to check stock Pages if the broker permits full verification. Omit `--no-incorporation` for local paragraph proposals in a separate editing workspace. Use `--extension` only when an administrator has installed and enabled the [relationship extension](https://github.com/robbiemu/aclarai-hindsight/tree/main/server). No client extra installs that server. The bounded probe requests one row per list. A restricted broker may require `--diagnostic-limit 100` at initialization. A denial never widens the query.
 
-Once you have a restricted reader, run the [reader commands](#reader-commands). To publish the settled set, use [reviewed delivery](#delivery-to-an-existing-vault). Local reconciliation and delivery make no paid model requests. `aclarai estimate --example` illustrates a separate, explicitly authorized Hindsight API campaign using synthetic data and zero authorized spend.
+Once you have a restricted reader, choose a [maintained folder](#keep-a-hindsight-folder-current), [one-time delivery](#delivery-to-an-existing-vault) or [scratch and local review](#reader-commands). Each works without paid model requests. `aclarai estimate --example` illustrates a separate, explicitly authorized Hindsight API campaign with synthetic data and zero authorized spend.
 
 ## Read a Neo4j partition
 
@@ -161,9 +161,19 @@ After a complete, settled scan, check `aclarai status`. A new reader keeps indiv
 
 A source summary explains the evidence and its limits. Concept and subject pages bring related summaries together. When an observation points to two facts, those same facts count once each. Check the original citations in case similar names conceal different meanings.
 
+## Keep a Hindsight folder current
+
+A correction to one source can change a comparison, a concept or the conclusion of a subject page. Use `sync` to preview this connected collection, approve the first edition and allow later refreshes inside **`Aclarai Updates/`**. Keep personal notes and earlier deliveries in their own folders.
+
+Use a restricted Hindsight workspace with `--no-incorporation`. Set `VAULT` to the physical absolute path of an existing Obsidian vault on the workspace filesystem. Start with `aclarai sync --vault "$VAULT"`. Open `updates/previews/<approval>/Aclarai-Updates.md` in private state. Approval covers future changes in the same scope. Follow the [sync guide](https://github.com/robbiemu/aclarai/blob/main/components/SYNC.md) to approve, run one refresh, poll in the foreground or revoke access. The ordinary `follow` command continues to update scratch only.
+
+### Screened incremental handoff
+
+A historical campaign with a dedicated screened endpoint can keep its earlier delivery frozen. The [handoff guide](https://github.com/robbiemu/aclarai/blob/main/components/SYNC.md#screened-incremental-handoff) explains enrollment, tracking, immutable private drafts and the separate approval for `sync --screened`. Ordinary readers can skip this setup.
+
 ## Delivery to an existing vault
 
-**Hindsight only.** Use an existing Obsidian vault with a physical `.obsidian` directory. Set `PROFILE` to the absolute profile path, `VAULT` to the absolute destination and `APPROVAL` to the digest returned by the plan after you review it.
+**One-time Hindsight snapshot.** Use an existing Obsidian vault with a physical `.obsidian` directory. Set `PROFILE` to the absolute profile path, `VAULT` to the absolute destination and `APPROVAL` to the digest returned by the plan after you review it.
 
 The profile's `vault` stays a disposable scratch directory. For the first
 delivery to an existing Obsidian vault, initialize a separate private

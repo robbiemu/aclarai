@@ -82,7 +82,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           repository: robbiemu/aclarai-hindsight
-          ref: f53f05b0476ccbd429696a6e1223c997cc350d5e
+          ref: bc87b61ee393fcc9a36a09c40e4ca921dd75728a
           path: inputs/aclarai-hindsight
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -94,7 +94,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           repository: robbiemu/aclarai-obsidian
-          ref: 7566012d856cf8e5d3af96fde1765d5183ae8ce2
+          ref: ea5b3b3350fa04aa964ec5fe60bd2fb168340c58
           path: inputs/aclarai-obsidian
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -131,7 +131,7 @@ jobs:
           python -m venv "$RUNNER_TEMP/installed"
           source "$RUNNER_TEMP/installed/bin/activate"
           python -I -m pip install --no-index --find-links wheels --require-hashes -r project/.github/release/test.txt
-          python -I -m pip install --no-index --find-links wheels 'aclarai[full]==0.4.1'
+          python -I -m pip install --no-index --find-links wheels 'aclarai[full]==0.5.0'
           python -I -m pip check
           cp -R project/components/tests "$RUNNER_TEMP/tests"
           cd "$RUNNER_TEMP"
@@ -189,7 +189,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$GITHUB_REPOSITORY" = 'robbiemu/aclarai'
-          test "$GITHUB_REF" = 'refs/tags/v0.4.1'
+          test "$GITHUB_REF" = 'refs/tags/v0.5.0'
           test "$GITHUB_SHA" = "$APPROVED_COMMIT"
           [[ "$APPROVED_CHECKSUMS" =~ ^[0-9a-f]{64}$ ]]
           cd payload
@@ -221,7 +221,7 @@ jobs:
           set -euo pipefail
           mkdir dist
           case "$PACKAGE" in
-            aclarai) cp payload/aclarai-0.4.1-py3-none-any.whl payload/aclarai-0.4.1.tar.gz dist/ ;;
+            aclarai) cp payload/aclarai-0.5.0-py3-none-any.whl payload/aclarai-0.5.0.tar.gz dist/ ;;
             *) exit 1 ;;
           esac
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3
@@ -253,7 +253,7 @@ jobs:
           set -euo pipefail
           mkdir dist
           case "$PACKAGE" in
-            aclarai) cp payload/aclarai-0.4.1-py3-none-any.whl payload/aclarai-0.4.1.tar.gz dist/ ;;
+            aclarai) cp payload/aclarai-0.5.0-py3-none-any.whl payload/aclarai-0.5.0.tar.gz dist/ ;;
             *) exit 1 ;;
           esac
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3

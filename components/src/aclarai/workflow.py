@@ -10,8 +10,10 @@ import stat
 import time
 from collections import defaultdict
 from collections.abc import Iterable, Iterator
-from dataclasses import replace
-from typing import NotRequired, Self, TypeAlias, TypedDict
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+from types import ModuleType
+from typing import NotRequired, Protocol, Self, TypeAlias, TypedDict, TypeVar
 
 from aclarai_contracts import (
     Continuity,
@@ -235,7 +237,14 @@ def revision(payload: _Payload) -> str:
     )
 
 
-def scan(provider: Knowledge, scope: Scope) -> Inventory:
+class InventoryReader(Protocol):
+    def inventory(self) -> Inventory: ...
+
+
+_Reader = TypeVar("_Reader", bound=InventoryReader, contravariant=True)
+
+
+def scan(provider: InventoryReader, scope: Scope) -> Inventory:
     return validated(provider.inventory(), scope)
 
 
@@ -282,9 +291,148 @@ def check_scratch(profile: Profile, *, bind: bool = False) -> None:
             os.fsync(fd.fileno())
 
 
-class Workspace:
+@dataclass
+class Batch:
+    inventory: Inventory
+    version: str
+    tasks: dict[str, _Payload]
+    queue: list[str] = field(default_factory=list)
+    replacements: set[str] = field(default_factory=set)
+    verified: set[Ref] = field(default_factory=set)
+    started: float = 0.0
+    done: int = 0
+
+
+class WorkspaceCycle(Protocol[_Reader]):
+    """A single scan, planning and delivery loop for distinct workspace stores."""
+
+    scope: Scope
+    stop: Path
+    reason: ModuleType
+
+    def start(self) -> None: ...
+    def save(self) -> None: ...
+    def _prepare(self, run: Batch, provider: _Reader, /) -> None: ...
+    def _expired(self, run: Batch, /) -> bool: ...
+    def _ready(self, run: Batch, key: str, /) -> bool: ...
+    def _stale(self) -> None: ...
+    def _hold(self, key: str, exc: Exception, /) -> None: ...
+    def _deliver(
+        self,
+        run: Batch,
+        provider: _Reader,
+        key: str,
+        payload: _Payload,
+        expected: tuple[Ref, ...],
+        /,
+    ) -> None: ...
+    def _finish(self, run: Batch, provider: _Reader, /) -> dict[str, object]: ...
+    def _retry(self, err: Exception, /) -> dict[str, object]: ...
+
+    @staticmethod
+    def _verified(provider: _Reader, refs: tuple[Ref, ...]) -> bool: ...
+
+    @staticmethod
+    def _version(inv: Inventory) -> str:
+        return token(inv)
+
+    def _stable(self, provider: _Reader) -> Inventory:
+        first = scan(provider, self.scope)
+        second = scan(provider, self.scope)
+        if self._version(first) != self._version(second):
+            raise Held("inventory changed during scan")
+        return second
+
+    def references(
+        self, key: str, payload: _Payload, *, model=None, resolve_links: bool = True
+    ) -> tuple[Page, ...]:
+        """Rebuild a complete group from cited evidence, without reading any notes."""
+        pages: tuple[Page, ...]
+        if isinstance(payload, Page):
+            if model is not None:
+                raise Held("cannot replace a stock Page")
+            pages = (payload,)
+        else:
+            pages = self.reason.synthesize(payload, group_id=key, model=model)
+        if not pages:
+            raise Held("insufficient grounded material")
+        names: dict[str, str] = {p.id: basename(self.scope, p) for p in pages}
+        refs = (
+            set(payload.citations)
+            if isinstance(payload, Page)
+            else {e.ref for e in payload}
+        )
+        if len(names) != len(pages) or any(not set(p.citations) <= refs for p in pages):
+            raise Held("unresolved generated reference")
+
+        if not resolve_links:
+            return pages
+        return self.link_pages(pages)
+
+    def link_pages(self, pages: tuple[Page, ...]) -> tuple[Page, ...]:
+        names: dict[str, str] = {
+            p.id: basename(self.scope, p) for p in pages if p.origin == "derived"
+        }
+        if len(names) != sum(p.origin == "derived" for p in pages):
+            raise Held("duplicate generated library page")
+
+        def resolve(m: re.Match[str]) -> str:
+            if m[1] not in names:
+                raise Held("missing generated link")
+            return "[[" + names[m[1]]
+
+        prepared = []
+        for page in pages:
+            if page.origin == "derived":
+                page = replace(
+                    page, body=re.sub(r"\[\[generated:([^|\]]+)", resolve, page.body)
+                )
+            prepared.append(page)
+        return tuple(prepared)
+
+    def cycle(self, provider: _Reader, batch: int) -> dict[str, object]:
+        """Use the same stable scan, task graph and bounded loop for each output policy."""
+        if batch <= 0:
+            raise ValueError("batch must be positive")
+        self.start()
+        try:
+            inv = self._stable(provider)
+            run = Batch(inv, self._version(inv), dict(work(inv)))
+            self._prepare(run, provider)
+            self.save()
+            run.started = time.monotonic()
+            attempts = 0
+            for key in run.queue:
+                if attempts >= batch or self.stop.exists() or self._expired(run):
+                    break
+                if not self._ready(run, key):
+                    continue
+                attempts += 1
+                try:
+                    payload = run.tasks[key]
+                    expected = (
+                        payload.citations
+                        if isinstance(payload, Page)
+                        else tuple(e.ref for e in payload)
+                    )
+                    if not self._verified(provider, expected):
+                        self._stale()
+                        raise Held("changed before publication")
+                    run.verified.update(expected)
+                    self._deliver(run, provider, key, payload, expected)
+                    run.done += 1
+                except (Conflict, Held) as exc:
+                    self._hold(key, exc)
+                self.save()
+            return self._finish(run, provider)
+        except (Held, OSError, ValueError) as err:
+            return self._retry(err)
+
+
+class Workspace(WorkspaceCycle[Knowledge]):
     def __init__(self, profile: Profile) -> None:
         self.p = profile
+        self.scope = profile.scope
         component("obsidian", "Publisher")
         self.reason = component(
             "reasoning", "synthesize", "originals", "consolidate_references"
@@ -406,13 +554,6 @@ class Workspace:
         self.data.setdefault("started_before_scan", time.time_ns())
         self.save()
 
-    def _stable(self, provider: Knowledge) -> Inventory:
-        first = scan(provider, self.p.scope)
-        second = scan(provider, self.p.scope)
-        if token(first) != token(second):
-            raise Held("inventory changed during scan")
-        return second
-
     def _current(self, entry: _Publication) -> bool:
         for stem, sha in entry["files"].items():
             path = self.pub.generated / (stem + ".md")
@@ -423,55 +564,6 @@ class Workspace:
             ):
                 return False
         return True
-
-    def references(
-        self, key: str, payload: _Payload, *, model=None, resolve_links: bool = True
-    ) -> tuple[Page, ...]:
-        """Rebuild a complete group from cited evidence, without reading any notes."""
-        pages: tuple[Page, ...]
-        if isinstance(payload, Page):
-            if model is not None:
-                raise Held("cannot replace a stock Page")
-            pages = (payload,)
-        elif model is None:
-            pages = self.reason.synthesize(payload, group_id=key)
-        else:
-            pages = self.reason.synthesize(payload, group_id=key, model=model)
-        if not pages:
-            raise Held("insufficient grounded material")
-        names: dict[str, str] = {p.id: basename(self.p.scope, p) for p in pages}
-        refs = (
-            set(payload.citations)
-            if isinstance(payload, Page)
-            else {e.ref for e in payload}
-        )
-        if len(names) != len(pages) or any(not set(p.citations) <= refs for p in pages):
-            raise Held("unresolved generated reference")
-
-        if not resolve_links:
-            return pages
-        return self.link_pages(pages)
-
-    def link_pages(self, pages: tuple[Page, ...]) -> tuple[Page, ...]:
-        names: dict[str, str] = {
-            p.id: basename(self.p.scope, p) for p in pages if p.origin == "derived"
-        }
-        if len(names) != sum(p.origin == "derived" for p in pages):
-            raise Held("duplicate generated library page")
-
-        def resolve(m: re.Match[str]) -> str:
-            if m[1] not in names:
-                raise Held("missing generated link")
-            return "[[" + names[m[1]]
-
-        prepared = []
-        for page in pages:
-            if page.origin == "derived":
-                page = replace(
-                    page, body=re.sub(r"\[\[generated:([^|\]]+)", resolve, page.body)
-                )
-            prepared.append(page)
-        return tuple(prepared)
 
     def _emit(self, key: str, payload: _Payload) -> _Publication:
         prepared = self.references(key, payload)
@@ -645,174 +737,161 @@ class Workspace:
                 for key in keys:
                     self.data["holds"][key] = "ambiguous legacy observation links"
 
-    def cycle(self, provider: Knowledge, batch: int) -> dict[str, object]:
-        if batch <= 0:
-            raise ValueError("batch must be positive")
-        self.start()
+    def _prepare(self, run, _provider):
         d = self.data
-        try:
-            inv = self._stable(provider)
-            version = token(inv)
-            tasks = dict(work(inv))
-            previous_holds = d["holds"]
-            d["holds"] = {"page/" + h.id: h.reason for h in inv.holds}
-            completed = d["completed"]
-            intents = d.setdefault("intents", {})
-            self._preserve_observation_links(tasks)
-            available = {(e.ref.source_id, e.ref.unit_id) for e in inv.evidence}
-            for key in (completed.keys() | intents.keys()) - tasks.keys():
-                d["holds"].setdefault(
-                    key, "absent from complete inventory; review deletion separately"
-                )
-            replacements = set()
-            for key in tasks:
-                pinned = (
-                    completed[key].get("dependencies", []) if key in completed else []
-                ) + intents.get(key, [])
-                if any(tuple(pair) not in available for pair in pinned):
-                    if self._replacement(key, completed.get(key), tasks[key], inv):
-                        replacements.add(key)
-                        continue
-                    d["holds"][key] = (
-                        "previous supporting unit withdrawn; review deletion separately"
-                    )
-            queue = [
-                k
-                for k, v in tasks.items()
-                if k not in d["holds"]
-                and (
-                    k in intents
-                    or k not in completed
-                    or completed[k]["revision"] != revision(v)
-                    or not self._current(completed[k])
-                )
-            ]
-            # A failed attempt consumes one slot. Defer it until this inventory
-            # has had one full pass, including across a stop or process restart.
-            sweep = d.get("sweep")
-            if sweep is None or sweep["inventory"] != version:
-                sweep = {"inventory": version, "held": {}, "verification_failed": False}
-                d["sweep"] = sweep
-            queue.sort(key=lambda k: k in previous_holds)
-            for key in queue:
-                if key in sweep["held"]:
-                    d["holds"][key] = sweep["held"][key]
-            d["remaining"] = len(queue)
-            d["phase"] = "publishing"
-            if version != d["checkpoint"]:
-                d["pending"] = {}
-            self.save()
-            started = time.monotonic()
-            done = 0
-            verified: set[Ref] = set()
-            attempts = 0
-            for key in queue:
-                if attempts >= batch or self.stop.exists():
-                    break
-                if key in sweep["held"]:
-                    continue
-                attempts += 1
-                try:
-                    payload = tasks[key]
-                    expected = (
-                        payload.citations
-                        if isinstance(payload, Page)
-                        else tuple(e.ref for e in payload)
-                    )
-                    if not self._verified(provider, expected):
-                        sweep["verification_failed"] = True
-                        raise Held("changed before publication")
-                    verified.update(expected)
-                    if (
-                        isinstance(payload, Page)
-                        and token(scan(provider, self.p.scope)) != version
-                    ):
-                        raise Held("stock Page changed during verification")
-                    if key in replacements:
-                        if token(scan(provider, self.p.scope)) != version:
-                            raise Held("replacement changed during verification")
-                        self._archive(key, completed[key])
-                    intents[key] = [[r.source_id, r.unit_id] for r in expected]
-                    self.save()
-                    entry = self._emit(key, payload)
-                    entry["dependencies"] = intents.pop(key)
-                    old_files = (
-                        completed[key].get("files", {}) if key in completed else {}
-                    )
-                    retired = set(old_files) - entry["files"].keys()
-                    for stem in retired:
-                        d.setdefault("retired", {})[stem] = (
-                            "purpose changed; review superseded reference"
-                        )
-                    for stem in entry["files"]:
-                        d.get("retired", {}).pop(stem, None)
-                    completed[key] = entry
-                    d["remaining"] -= 1
-                    done += 1
-                    self.save()
-                except (Conflict, Held) as e:
-                    sweep["held"][key] = d["holds"][key] = str(e)
-                    self.save()
-            d["holds"].update(d.get("retired", {}))
-            emitted = time.monotonic()
-            if token(scan(provider, self.p.scope)) != version:
-                raise Held("changed during publication; reconciling")
-            if self.stop.exists():
-                d["phase"] = "paused"
-            elif d["remaining"] > len(set(queue) & d["holds"].keys()):
-                d["phase"] = "catching_up"
-            else:
-                heads = None
-                if (
-                    not inv.holds
-                    and not sweep["verification_failed"]
-                    and self.journal.plugin
-                ):
-                    if version != d.get("lineage_checkpoint"):
-                        remaining = tuple(
-                            e.ref for e in inv.evidence if e.ref not in verified
-                        )
-                        if remaining and not self._verified(provider, remaining):
-                            raise Held("unverified evidence history")
-                    heads = self.journal.plugin.advance(
-                        d.get("lineage", {}),
-                        inv,
-                        provider,
-                        unchanged=version == d.get("lineage_checkpoint"),
-                    )
-                    if (
-                        heads != d.get("lineage")
-                        and token(scan(provider, self.p.scope)) != version
-                    ):
-                        raise Held("changed during evidence reconciliation")
-                if not d["holds"] and tasks:
-                    from .publication import refresh_library
-
-                    try:
-                        refresh_library(self, inv, tasks)
-                    except (Conflict, Held) as exc:
-                        d["holds"]["library"] = str(exc)
-                self._plan(inv)
-                if heads is not None:
-                    self._commit_lineage(version, heads)
-                d["phase"] = "held" if d["holds"] else "settled"
-                d["checkpoint"] = version
-                d.pop("sweep", None)
-            self.save()
-            return {
-                **self.status(),
-                "processed": done,
-                "publication_seconds": emitted - started,
-                "review_seconds": time.monotonic() - started,
-            }
-        except (Held, OSError, TimeoutError, ValueError) as err:
-            d["phase"] = "retry"
-            d["pending"] = {}
-            d["holds"]["inventory"] = (
-                str(err) if isinstance(err, Held) else "read or validation failure"
+        inv, tasks, version = run.inventory, run.tasks, run.version
+        previous_holds = d["holds"]
+        d["holds"] = {"page/" + h.id: h.reason for h in inv.holds}
+        completed = d["completed"]
+        intents = d.setdefault("intents", {})
+        self._preserve_observation_links(tasks)
+        available = {(e.ref.source_id, e.ref.unit_id) for e in inv.evidence}
+        for key in (completed.keys() | intents.keys()) - tasks.keys():
+            d["holds"].setdefault(
+                key, "absent from complete inventory; review deletion separately"
             )
-            self.save()
-            return {**self.status(), "processed": 0}
+        replacements = set()
+        for key in tasks:
+            pinned = (
+                completed[key].get("dependencies", []) if key in completed else []
+            ) + intents.get(key, [])
+            if any(tuple(pair) not in available for pair in pinned):
+                if self._replacement(key, completed.get(key), tasks[key], inv):
+                    replacements.add(key)
+                    continue
+                d["holds"][key] = (
+                    "previous supporting unit withdrawn; review deletion separately"
+                )
+        queue = [
+            k
+            for k, v in tasks.items()
+            if k not in d["holds"]
+            and (
+                k in intents
+                or k not in completed
+                or completed[k]["revision"] != revision(v)
+                or not self._current(completed[k])
+            )
+        ]
+        # A failed attempt consumes one slot. Defer it until this inventory
+        # has had one full pass, including across a stop or process restart.
+        sweep = d.get("sweep")
+        if sweep is None or sweep["inventory"] != version:
+            sweep = {"inventory": version, "held": {}, "verification_failed": False}
+            d["sweep"] = sweep
+        queue.sort(key=lambda k: k in previous_holds)
+        for key in queue:
+            if key in sweep["held"]:
+                d["holds"][key] = sweep["held"][key]
+        d["remaining"] = len(queue)
+        d["phase"] = "publishing"
+        if version != d["checkpoint"]:
+            d["pending"] = {}
+        run.queue = queue
+        run.replacements = replacements
+
+    def _expired(self, _run):
+        return False
+
+    def _ready(self, _run, key):
+        return key not in self.data["sweep"]["held"]
+
+    def _stale(self):
+        self.data["sweep"]["verification_failed"] = True
+
+    def _hold(self, key, exc):
+        self.data["sweep"]["held"][key] = self.data["holds"][key] = str(exc)
+
+    def _deliver(self, run, provider, key, payload, expected):
+        d = self.data
+        intents, completed = d["intents"], d["completed"]
+        version, replacements = run.version, run.replacements
+        if isinstance(payload, Page) and token(scan(provider, self.p.scope)) != version:
+            raise Held("stock Page changed during verification")
+        if key in replacements:
+            if token(scan(provider, self.p.scope)) != version:
+                raise Held("replacement changed during verification")
+            self._archive(key, completed[key])
+        intents[key] = [[r.source_id, r.unit_id] for r in expected]
+        self.save()
+        entry = self._emit(key, payload)
+        entry["dependencies"] = intents.pop(key)
+        old_files = completed[key].get("files", {}) if key in completed else {}
+        retired = set(old_files) - entry["files"].keys()
+        for stem in retired:
+            d.setdefault("retired", {})[stem] = (
+                "purpose changed; review superseded reference"
+            )
+        for stem in entry["files"]:
+            d.get("retired", {}).pop(stem, None)
+        completed[key] = entry
+        d["remaining"] -= 1
+
+    def _finish(self, run, provider):
+        d = self.data
+        inv, version, queue, sweep = run.inventory, run.version, run.queue, d["sweep"]
+        d["holds"].update(d.get("retired", {}))
+        emitted = time.monotonic()
+        if token(scan(provider, self.p.scope)) != version:
+            raise Held("changed during publication; reconciling")
+        if self.stop.exists():
+            d["phase"] = "paused"
+        elif d["remaining"] > len(set(queue) & d["holds"].keys()):
+            d["phase"] = "catching_up"
+        else:
+            heads = None
+            if (
+                not inv.holds
+                and not sweep["verification_failed"]
+                and self.journal.plugin
+            ):
+                if version != d.get("lineage_checkpoint"):
+                    remaining = tuple(
+                        e.ref for e in inv.evidence if e.ref not in run.verified
+                    )
+                    if remaining and not self._verified(provider, remaining):
+                        raise Held("unverified evidence history")
+                heads = self.journal.plugin.advance(
+                    d.get("lineage", {}),
+                    inv,
+                    provider,
+                    unchanged=version == d.get("lineage_checkpoint"),
+                )
+                if (
+                    heads != d.get("lineage")
+                    and token(scan(provider, self.p.scope)) != version
+                ):
+                    raise Held("changed during evidence reconciliation")
+            if not d["holds"] and run.tasks:
+                from .publication import refresh_library
+
+                try:
+                    refresh_library(self, inv, run.tasks)
+                except (Conflict, Held) as exc:
+                    d["holds"]["library"] = str(exc)
+            self._plan(inv)
+            if heads is not None:
+                self._commit_lineage(version, heads)
+            d["phase"] = "held" if d["holds"] else "settled"
+            d["checkpoint"] = version
+            d.pop("sweep", None)
+        self.save()
+        return {
+            **self.status(),
+            "processed": run.done,
+            "publication_seconds": emitted - run.started,
+            "review_seconds": time.monotonic() - run.started,
+        }
+
+    def _retry(self, err):
+        d = self.data
+        d["phase"] = "retry"
+        d["pending"] = {}
+        d["holds"]["inventory"] = (
+            str(err) if isinstance(err, Held) else "read or validation failure"
+        )
+        self.save()
+        return {**self.status(), "processed": 0}
 
     @staticmethod
     def _verified(provider: Knowledge, refs: tuple[Ref, ...]) -> bool:

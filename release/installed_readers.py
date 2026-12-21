@@ -142,10 +142,18 @@ def compare_studies(run, root: Path) -> None:
         )
         plan = run(*reader, "delivery-plan", *destination)
         assert plan["kinds"]["concept"] == 2 and plan["kinds"]["subject"] == 1
-        for cmd in ("deliver", "withdraw"):
-            assert run(*reader, cmd, *destination, "--approve", plan["approval"])[
-                "changed"
-            ]
+        assert run(*reader, "deliver", *destination, "--approve", plan["approval"])[
+            "changed"
+        ]
+        frozen = root / "test-vault/Comparison"
+        original = {p.name: p.read_bytes() for p in frozen.iterdir()}
+        sync = (*reader, "sync", "--vault", str(root / "test-vault"))
+        updates = root / "test-vault/Aclarai Updates"
+        preview = run(*sync)
+        assert preview["phase"] == "preview" and not updates.exists()
+        initial = run(*sync, "--approve", preview["approval"])
+        assert initial["current"] and initial["kinds"] == plan["kinds"]
+        assert run(*sync, "--run")["processed"] == 0
         revised = second["text"].replace("improved", "did not improve")
         rows[1] = dict(second, text=revised)
         after = library()
@@ -155,6 +163,19 @@ def compare_studies(run, root: Path) -> None:
         ):
             assert after[key][0] == updated[key][0]
             assert "both results could hold" in after[key][1]
+        refresh = run(*sync, "--run", "--follow", "--cycles", "1")
+        assert refresh["current"] and refresh["processed"] == 2
+        text = "\n".join(p.read_text() for p in updates.iterdir())
+        assert "both results could hold" in text and "[[live-" in text
+        rows[:] = [first, control]
+        assert run(*sync, "--run")["processed"] == 0
+        assert not any("sustained failures" in p.read_text() for p in updates.iterdir())
+        assert run(*sync, "--revoke")["suspended"]
+        assert [p.name for p in updates.iterdir()] == ["Aclarai-Updates.md"]
+        assert original == {p.name: p.read_bytes() for p in frozen.iterdir()}
+        assert run(*reader, "withdraw", *destination, "--approve", plan["approval"])[
+            "changed"
+        ]
 
     path = root / "studies.json"
     path.write_text(
