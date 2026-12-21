@@ -43,11 +43,12 @@ def complete():
     }
 
 
-def test_generated_tag_excludes_an_entire_mixed_source():
+@pytest.mark.parametrize("tag", ["aclarai-generated", "hindsight-generated"])
+def test_generated_tag_excludes_an_entire_mixed_source(tag):
     copied = replace(
         FACT,
         ref=replace(FACT.ref, unit_id="observation-2"),
-        tags=(*FACT.tags, "hindsight-generated"),
+        tags=(*FACT.tags, tag),
         text="Copied content without an inline provenance label.",
     )
     manifest, tasks = budget.prepare(Inventory(SCOPE, (FACT, copied)), budget.SAMPLE)

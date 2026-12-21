@@ -95,7 +95,7 @@ exclude = [
     "services/scheduler/tests/",
     "services/vault-watcher/tests/"
 ]
-mypy_path = "shared:services"
+mypy_path = "shared:services:components/src"
 
 [[tool.mypy.overrides]]
 module = [

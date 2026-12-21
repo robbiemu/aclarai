@@ -109,9 +109,11 @@ def validated(inv: Inventory, scope: Scope) -> Inventory:
     contaminated = {
         e.ref.source_id
         for e in records.values()
-        if "hindsight-generated" in e.tags
+        if {"hindsight-generated", "aclarai-generated"}.intersection(e.tags)
         or re.search(
-            r"hindsight-generated|<!--\s*aclarai:review", e.text, flags=re.IGNORECASE
+            r"(?:hindsight|aclarai)-generated|<!--\s*aclarai:review",
+            e.text,
+            flags=re.IGNORECASE,
         )
     }
     while True:
@@ -145,7 +147,8 @@ def validated(inv: Inventory, scope: Scope) -> Inventory:
     for page in inv.pages:
         if (
             any(r.source_id in contaminated for r in page.citations)
-            or "hindsight-generated" in page.tags
+            or {"hindsight-generated", "aclarai-generated"}.intersection(page.tags)
+            or "aclarai-generated" in page.body.casefold()
             or "<!-- aclarai:review" in page.body
         ):
             inv = replace(

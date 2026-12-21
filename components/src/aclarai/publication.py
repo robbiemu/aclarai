@@ -107,7 +107,9 @@ def _settled(space: Workspace) -> None:
         raise Held("settle the isolated workspace and resolve holds first")
 
 
-def _pages(space: Workspace, inventory, readings: dict[str, str]):
+def _pages(
+    space: Workspace, inventory, readings: dict[str, str]
+) -> tuple[dict[str, bytes], dict[str, int]]:
     source = space.p.vault / GENERATED
     if (
         source.resolve() != source

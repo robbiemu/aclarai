@@ -43,7 +43,7 @@ def pages(vault):
     for content in result.values():
         meta, body = content.split(b"---\n\n", 1)
         assert hashlib.sha256(body).hexdigest().encode() in meta
-        assert b"approved" in meta and b"hindsight-generated" in meta
+        assert b"approved" in meta and b"aclarai-generated" in meta
     return result
 
 

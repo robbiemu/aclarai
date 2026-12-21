@@ -302,9 +302,11 @@ def test_renamed_human_target_flags_links_without_rewriting_other_notes(tmp_path
     "copied",
     [
         replace(MONITOR, tags=(*SCOPE.tags, "hindsight-generated")),
+        replace(MONITOR, tags=(*SCOPE.tags, "aclarai-generated")),
+        replace(MONITOR, text=MONITOR.text + " <!-- aclarai-generated -->"),
         replace(MONITOR, text=MONITOR.text + " <!-- aclarai:review 1234567890abcd -->"),
     ],
-    ids=["generated-tag", "review-annotation"],
+    ids=["generated-tag", "chat-tag", "chat-marker", "review-annotation"],
 )
 def test_copied_output_cannot_become_new_evidence(tmp_path, copied):
     with Workspace(profile(tmp_path, {"gate": GATE})) as ws:

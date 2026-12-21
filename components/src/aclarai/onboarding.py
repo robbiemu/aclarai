@@ -51,7 +51,12 @@ def add_commands(commands):
     init.add_argument(
         "--non-interactive", action="store_true", help="use flags and local defaults"
     )
-    init.add_argument("--backend", choices=["hindsight", "neo4j"])
+    init.add_argument(
+        "--backend",
+        choices=["chats", "hindsight", "neo4j"],
+        default="chats",
+        help="local chat exports (default) or an explicitly installed reader",
+    )
     init.add_argument("--bank", "--workspace", help="authorized bank or partition name")
     init.add_argument(
         "--tag", action="append", help="required source tag, repeat as needed"
@@ -72,7 +77,9 @@ def add_commands(commands):
     )
     hs.add_argument("--token-file", help="absolute path to a private reader token file")
     hs.add_argument(
-        "--no-pages", action="store_true", help="use facts without stock Pages"
+        "--no-pages",
+        action="store_true",
+        help="use facts and observations without stock Pages",
     )
     hs.add_argument(
         "--extension", action="store_true", help="enable scoped relationship queries"
@@ -94,7 +101,7 @@ def add_commands(commands):
     )
     check.add_argument(
         "--require",
-        choices=["neo4j", "extraction", "full"],
+        choices=["hindsight", "neo4j", "extraction", "full"],
         help="require the selected extra even if the profile does not use it",
     )
 
@@ -131,15 +138,40 @@ def initialize(args) -> dict:
         or filename.name in {"state", "scratch", ".", "..", ".obsidian"}
     ):
         raise SetupError("unsafe_workspace")
-    backend = value(args.backend, "Knowledge backend (hindsight/neo4j)", "hindsight")
-    bank = value(args.bank, "Authorized bank or partition", "scratch")
-    tags = args.tag or [
-        s.strip()
-        for s in value(None, "Required tags, comma separated", "").split(",")
-        if s.strip()
-    ]
+    backend = args.backend
+    tags: list[str]
+    if backend == "chats":
+        if (
+            any(
+                v is not None
+                for v in (
+                    args.bank,
+                    args.tag,
+                    args.base_url,
+                    args.token_file,
+                    args.diagnostic_limit,
+                    args.uri,
+                    args.database,
+                    args.user,
+                    args.password_file,
+                )
+            )
+            or args.no_pages
+            or args.extension
+        ):
+            raise SetupError("reader_options_require_explicit_backend")
+        bank, tags = "local", []
+    else:
+        bank = value(args.bank, "Authorized bank or partition", "scratch")
+        tags = args.tag or [
+            s.strip()
+            for s in value(None, "Required tags, comma separated", "").split(",")
+            if s.strip()
+        ]
     scope = Scope(backend, bank, tuple(tags))
-    private = Path.home() / ".config" / "aclarai"
+    if backend != "chats":
+        private = Path.home() / ".config" / "aclarai"
+    connection: dict = {}
     if backend == "hindsight":
         if any(
             v is not None
@@ -182,17 +214,21 @@ def initialize(args) -> dict:
                 str(private / "neo4j.password"),
             ),
         }
-    else:
+    elif backend != "chats":
         raise SetupError("unknown_backend")
 
-    incorporate = not args.no_incorporation and enabled(
-        "Prepare local paragraph edits for review", True
+    incorporate = (
+        backend != "chats"
+        and not args.no_incorporation
+        and enabled("Prepare local paragraph edits for review", True)
     )
     p = Profile(scope, root / "scratch", root / "state", connection, incorporate)
     try:
         ref = p.validate_connection()
-        if ref.is_relative_to(root):
+        if ref is not None and ref.is_relative_to(root):
             raise ValueError("internal credential")
+    except ModuleNotFoundError:
+        raise SetupError(f"install_aclarai[{backend}]") from None
     except Exception:
         raise SetupError("invalid_connection_or_credential_path") from None
 
@@ -215,7 +251,11 @@ def initialize(args) -> dict:
         "initialized": True,
         "backend": backend,
         "incorporation": incorporate,
-        "next": "Run doctor --offline, then configure a private reader file before doctor.",
+        "next": (
+            "Run aclarai doctor. For a trial, run aclarai example --output garden-example.json."
+            if backend == "chats"
+            else "Run doctor --offline, then configure a private reader file before doctor."
+        ),
     }
 
 
@@ -223,7 +263,7 @@ def _private_file(filename: str, flags: int) -> int:
     return os.open(filename, flags, mode=0o600)
 
 
-def _components(manifest: dict) -> dict[str, str]:
+def _components(manifest: dict, required: set[str]) -> dict[str, str]:
     """Do not import a package that has the wrong version."""
     checks = {}
     for group in manifest["profiles"].values():
@@ -232,6 +272,9 @@ def _components(manifest: dict) -> dict[str, str]:
             try:
                 if metadata.version(name) != spec["version"]:
                     checks[name] = "incompatible"
+                    continue
+                if name not in required:
+                    checks[name] = "installed"
                     continue
                 module = importlib.import_module(spec["module"])
                 valid = (
@@ -279,11 +322,23 @@ def diagnose(args) -> dict:
     """Report codes only. Never read notes, create a Workspace, or expose a remote response."""
     manifest = compatibility()
     profiles = manifest["profiles"]
-    components = _components(manifest)
     required = set(profiles["default"])
-    for extra in ("neo4j", "extraction"):
+    for extra in ("hindsight", "neo4j", "extraction"):
         if args.require in (extra, "full"):
             required.update(profiles[extra])
+    from .profile import Profile, private_directory
+
+    try:
+        p = Profile.load(args.profile)
+    except FileNotFoundError:
+        p = None
+        problem = "missing"
+    except Exception:
+        p = None
+        problem = "invalid"
+    if p and p.scope.provider != "chats":
+        required.update(profiles[p.scope.provider])
+    components = _components(manifest, required)
     report = {
         "ready": False,
         "ok": False,
@@ -298,27 +353,31 @@ def diagnose(args) -> dict:
     except SetupError as exc:
         report["installation"] = str(exc)
         return report
+    if p is not None:
+        report["backend"] = p.scope.provider
+        if (
+            p.scope.provider != "chats"
+            and components["aclarai-" + p.scope.provider] != "ok"
+        ):
+            report["next"] = (
+                f"Install the matching aclarai[{p.scope.provider}] release and run pip check."
+            )
+            return report
     if any(components[n] != "ok" for n in required) or any(
         value in {"incompatible", "unavailable"} for value in components.values()
     ):
         return report
-    try:
-        from .profile import Profile, private_directory
-        from .workflow import check_scratch
-
-        p = Profile.load(args.profile)
-        report["backend"] = p.scope.provider
-        if p.scope.provider == "neo4j" and components["aclarai-neo4j"] != "ok":
-            report["next"] = (
-                "Install the matching aclarai[neo4j] release and run pip check."
-            )
-            return report
-        credential = p.validate_connection()
-    except FileNotFoundError:
+    if p is None and problem == "missing":
         report.update(
             profile="missing", next="Run aclarai init or select an existing --profile."
         )
         return report
+    try:
+        from .workflow import check_scratch
+
+        if p is None:
+            raise ValueError("invalid profile")
+        credential = p.validate_connection()
     except Exception:
         report.update(
             profile="invalid",
@@ -334,6 +393,8 @@ def diagnose(args) -> dict:
         return report
     try:
         check_scratch(p)
+        if credential is None and not private_directory(p.vault):
+            raise ValueError("private chat scratch required")
     except (ValueError, OSError):
         report.update(
             profile="unsafe_scratch",
@@ -341,6 +402,15 @@ def diagnose(args) -> dict:
         )
         return report
     report["profile"] = "ok"
+    if credential is None:
+        report.update(
+            ok=True,
+            ready=True,
+            connection="local",
+            credential="not_required",
+            next="Run aclarai import FILE. For a sample use aclarai example --output garden-example.json.",
+        )
+        return report
     report["credential"] = _credential(credential)
     if report["credential"] == "unsafe" or (
         report["credential"] != "present" and not args.offline

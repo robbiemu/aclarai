@@ -47,6 +47,8 @@ def exercise(server, client):
         result = run(
             "init",
             "--non-interactive",
+            "--backend",
+            "hindsight",
             "--bank",
             bank,
             "--tag",

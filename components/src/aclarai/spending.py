@@ -222,7 +222,7 @@ class Ledger:
             raise Held("missing campaign identity")
         self.nonce: str = identity[0]
 
-        def binding(digest):
+        def binding(digest: str) -> str:
             return fingerprint([str(self.path), self.file_id, self.nonce, digest])
 
         if not bare:

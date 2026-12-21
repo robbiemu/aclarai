@@ -12,7 +12,7 @@ from collections.abc import Callable
 from contextlib import closing
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import NotRequired, TypedDict, cast
+from typing import Any, NotRequired, TypedDict, cast
 
 from aclarai_contracts import Evidence, Inventory, Ref, Scope, to_dict
 from aclarai_obsidian import canonical
@@ -32,7 +32,7 @@ from .workflow import Held, fingerprint, revision, scan, token, work
 
 FIELDS = ["text", "conditions"]
 SCREEN = re.compile(
-    r"(?i)https?://|\b\S+@\S+\.\S+|\[\[|<!--|(?:password|secret|api[_ -]?key|bearer|token)\s*[:= ]|sk-[a-z0-9_-]{10,}|hindsight-generated|(?:/Users/|/home/)"
+    r"(?i)https?://|\b\S+@\S+\.\S+|\[\[|<!--|(?:password|secret|api[_ -]?key|bearer|token)\s*[:= ]|sk-[a-z0-9_-]{10,}|(?:hindsight|aclarai)-generated|(?:/Users/|/home/)"
 )
 SAMPLE = {
     "model": MODEL,
@@ -148,7 +148,7 @@ def prepare(
         if not all(
             e.valid
             and e.kind == "fact"
-            and "hindsight-generated" not in e.tags
+            and not {"hindsight-generated", "aclarai-generated"}.intersection(e.tags)
             and e.ref.scope == inv.scope
             and plan["required_tag"] in e.tags
             for e in records
@@ -350,8 +350,8 @@ def _read_key(key_file: Path | ProjectKey, reference: str | None = None) -> str:
         raise Held("credential unavailable") from None
 
 
-def _strict_json(message: str | bytes):
-    def unique(pairs):
+def _strict_json(message: str | bytes) -> Any:
+    def unique(pairs) -> dict:
         obj = dict(pairs)
         if len(pairs) != len(obj):
             raise Held("ambiguous provider response")
@@ -411,12 +411,13 @@ def check_draft(result: str) -> None:
         )
 
 
-def _drafts(records, name: str, result: str):
+def _drafts(records, name: str, result: str) -> bytes:
     pages = component("reasoning", "synthesize").synthesize(
         records, group_id=name, model=lambda _: result
     )
     check_draft(result)
-    return canonical(pages).encode("utf-8")
+    draft: str = canonical(pages)
+    return draft.encode("utf-8")
 
 
 def validated_readings(

@@ -9,7 +9,7 @@ from importlib import metadata
 from types import SimpleNamespace
 
 import pytest
-from aclarai import cli
+from aclarai import cli, onboarding
 from aclarai.profile import Profile
 
 
@@ -40,17 +40,13 @@ def lab(monkeypatch, tmp_path, capsys):
 
 
 def _expected_version(name):
-    if name in {"aclarai", "aclarai-obsidian"}:
-        return "0.3.0"
-    if name in {"aclarai-reasoning", "aclarai-editor"}:
-        return "0.2.1"
-    return "0.2.0"
+    return onboarding.compatibility()["distributions"][name]["version"]
 
 
 @pytest.fixture
 def _installed(monkeypatch):
     def version(name):
-        if name in {"aclarai-neo4j", "aclarai-claimify", "aclarai-import"}:
+        if name in {"aclarai-neo4j", "aclarai-claimify"}:
             raise metadata.PackageNotFoundError(name)
         return _expected_version(name)
 
@@ -93,8 +89,8 @@ def test_mixed_installed_versions_cannot_start_work(lab, monkeypatch, tmp_path):
     assert not (tmp_path / ".aclarai").exists()
 
 
-def test_default_offline_private_and_no_overwrite(lab, _installed, tmp_path):
-    result = lab("init", "--non-interactive", "--tag", "lab")
+def test_explicit_hindsight_offline_private_and_no_overwrite(lab, _installed, tmp_path):
+    result = lab("init", "--non-interactive", "--backend", "hindsight", "--tag", "lab")
     assert result["backend"] == "hindsight"
     filename = tmp_path / ".aclarai" / "profile.json"
     p = Profile.load(filename)
@@ -130,7 +126,7 @@ def test_doctor_rejects_unsafe_state_before_probe(lab, _installed, tmp_path, mod
 
 
 def test_doctor_verifies_marker_without_binding_or_restoring(lab, _installed, tmp_path):
-    lab("init", "--non-interactive")
+    lab("init", "--non-interactive", "--backend", "hindsight")
     root = tmp_path / ".aclarai"
     marker = root / "scratch/.aclarai-scratch"
     assert lab("doctor", "--offline")["ok"]
@@ -149,11 +145,9 @@ def test_doctor_verifies_marker_without_binding_or_restoring(lab, _installed, tm
 
 def test_guide(lab, _installed, monkeypatch, tmp_path):
     monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
-    replies = iter(
-        ["hindsight", "trial", "tag1,tag2", "http://127.0.0.1:42", "", "no", "no", "no"]
-    )
+    replies = iter(["trial", "tag1,tag2", "http://127.0.0.1:42", "", "no", "no", "no"])
     monkeypatch.setattr("builtins.input", lambda _prompt: next(replies))
-    lab("init")
+    lab("init", "--backend", "hindsight")
     p = Profile.load(tmp_path / ".aclarai" / "profile.json")
     assert p.scope.tags == ("tag1", "tag2")
     assert not p.connection["pages"] and not p.incorporation
@@ -161,10 +155,18 @@ def test_guide(lab, _installed, monkeypatch, tmp_path):
 
 def test_missing_extra_and_unsafe_file(lab, _installed, tmp_path):
     path = tmp_path / "test-key"
-    lab("init", "--non-interactive", "--no-pages", "--token-file", str(path))
+    lab(
+        "init",
+        "--non-interactive",
+        "--backend",
+        "hindsight",
+        "--no-pages",
+        "--token-file",
+        str(path),
+    )
     assert (
         lab("doctor", "--require", "full", "--offline", code=2)["components"][
-            "aclarai-import"
+            "aclarai-claimify"
         ]
         == "missing"
     )
@@ -200,7 +202,15 @@ def test_failed_live_check_redacts_errors(lab, _installed, tmp_path, monkeypatch
     path = tmp_path / "test-key"
     path.write_text("SENTINEL")
     path.chmod(0o600)
-    lab("init", "--non-interactive", "--no-pages", "--token-file", str(path))
+    lab(
+        "init",
+        "--non-interactive",
+        "--backend",
+        "hindsight",
+        "--no-pages",
+        "--token-file",
+        str(path),
+    )
 
     def failure():
         raise ValueError("SENTINEL")
@@ -216,13 +226,19 @@ def test_failed_live_check_redacts_errors(lab, _installed, tmp_path, monkeypatch
 @pytest.mark.parametrize(
     "args",
     [
-        ("--base-url", "http://user:SENTINEL@127.0.0.1:1234/"),
-        ("--base-url", "https://example.invalid"),
+        (
+            "--backend",
+            "hindsight",
+            "--base-url",
+            "http://user:SENTINEL@127.0.0.1:1234/",
+        ),
+        ("--backend", "hindsight", "--base-url", "https://example.invalid"),
         ("--backend", "neo4j", "--uri", "bolt://user:SENTINEL@localhost:7687"),
         ("--backend", "neo4j", "--uri", "bolt://server.invalid"),
         ("--backend", "neo4j", "--token-file", "/wrong"),
         ("--password-file", "/wrong"),
-        ("--token-file", ".aclarai/scratch/key"),
+        ("--backend", "hindsight", "--token-file", ".aclarai/scratch/key"),
+        ("--backend", "hindsight", "--bank", "../invalid"),
         ("--bank", "../invalid"),
     ],
 )
@@ -251,8 +267,6 @@ def test_never_marks_an_existing_vault_as_scratch(lab, tmp_path, monkeypatch):
 def test_edited_graph_profile_cannot_bypass_transport_rules(
     lab, tmp_path, monkeypatch, uri
 ):
-    from aclarai import onboarding
-
     lab("init", "--non-interactive", "--backend", "neo4j")
     path = tmp_path / ".aclarai" / "profile.json"
     data = json.loads(path.read_bytes())
@@ -261,7 +275,7 @@ def test_edited_graph_profile_cannot_bypass_transport_rules(
     monkeypatch.setattr(
         onboarding,
         "_components",
-        lambda manifest: dict.fromkeys(manifest["distributions"], "ok"),
+        lambda manifest, _required: dict.fromkeys(manifest["distributions"], "ok"),
     )
     monkeypatch.setattr(
         onboarding, "_credential", lambda _: pytest.fail("credential access")
@@ -275,7 +289,14 @@ def test_edited_graph_profile_cannot_bypass_transport_rules(
 
 
 def test_reader_can_require_a_specific_list_limit(lab, tmp_path):
-    lab("init", "--non-interactive", "--diagnostic-limit", "100")
+    lab(
+        "init",
+        "--non-interactive",
+        "--backend",
+        "hindsight",
+        "--diagnostic-limit",
+        "100",
+    )
     assert (
         Profile.load(tmp_path / ".aclarai/profile.json").connection["diagnostic_limit"]
         == 100

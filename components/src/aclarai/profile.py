@@ -92,8 +92,14 @@ class Profile:
         if set(obj) - {"scope", "vault", "state", "connection", "incorporation"}:
             raise ValueError("unknown profile setting")
         scope = from_dict(Scope, obj["scope"])
-        if scope.provider not in {"hindsight", "neo4j"}:
+        if scope.provider not in {"chats", "hindsight", "neo4j"}:
             raise ValueError("unknown authority")
+        if scope.provider == "chats" and (
+            scope.tags
+            or obj["connection"] != {}
+            or obj.get("incorporation") is not False
+        ):
+            raise ValueError("invalid local chat profile")
         vault, state = (Path(obj[k]) for k in ("vault", "state"))
         if (
             not all(p.is_absolute() and p.resolve() == p for p in (state, vault))
@@ -125,11 +131,15 @@ class Profile:
             raise ValueError("unsafe local reference")
         return ref
 
-    def validate_connection(self) -> Path:
+    def validate_connection(self) -> Path | None:
         """Validate references and options without opening credentials or a socket."""
         options = self.connection
         if not isinstance(options, dict):
             raise ValueError("invalid connection")
+        if self.scope.provider == "chats":
+            if options or self.scope.tags or self.incorporation:
+                raise ValueError("chat imports have no reader settings")
+            return None
         if self.scope.provider == "hindsight":
             if (
                 type(options.get("batch_size", 100)) is not int
@@ -172,6 +182,8 @@ class Profile:
     @contextmanager
     def connect(self, *, diagnostic=False):
         token = self.validate_connection()
+        if token is None:
+            raise ValueError("local imports have no remote reader")
         options = self.connection.copy()
         if self.scope.provider == "hindsight":
             module = component("hindsight", "HindsightProvider", "EvidenceJournal")

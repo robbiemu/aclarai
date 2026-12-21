@@ -25,6 +25,27 @@ def run(args) -> object:
         check_installation()
     if args.command == "init":
         return initialize(args)
+    if args.command == "example":
+        from .chats import example as chat_example
+        from .profile import in_vault
+
+        sample = chat_example()
+        if args.output is None:
+            return sample
+        target = Path(args.output)
+        if (
+            target.name != args.output
+            or target.suffix.lower() != ".json"
+            or in_vault(Path.cwd())
+        ):
+            raise SetupError("choose_a_json_filename_outside_any_vault")
+        try:
+            with target.open("x", encoding="utf-8") as stream:
+                json.dump(sample, stream, ensure_ascii=False, indent=2)
+                stream.write("\n")
+        except FileExistsError:
+            raise SetupError("sample_file_exists_choose_a_new_name") from None
+        return {"created": True, "conversations": len(sample)}
     if args.command == "estimate" and args.example:
         if args.summary:
             raise SetupError("summary_requires_a_plan")
@@ -39,6 +60,14 @@ def run(args) -> object:
 
     p = Profile.load(args.profile)
     cmd = args.command
+    if p.scope.provider == "chats":
+        from .chats import run as chat_command
+
+        return chat_command(p, args)
+    if cmd in {"import", "publish"} or (cmd == "preview" and args.files):
+        raise SetupError("use_a_separate_chat_workspace")
+    if p.scope.provider != "hindsight" and cmd in {"estimate", "lineage", "relate"}:
+        raise SetupError("requires_hindsight_capability")
     if cmd == "preview":
         with p.connect() as reader:
             return preview(reader, p.scope)
@@ -153,7 +182,10 @@ class _Parser(argparse.ArgumentParser):
 
 def main() -> int:
     os.umask(0o077)
-    parser = _Parser(prog="aclarai")
+    parser = _Parser(
+        prog="aclarai",
+        description="Turn exported AI conversations into linked Markdown. Start with init, import and publish.",
+    )
     version = compatibility()["distributions"]["aclarai"]["version"]
     parser.add_argument("--version", action="version", version=f"aclarai {version}")
     parser.add_argument(
@@ -161,17 +193,58 @@ def main() -> int:
         default=".aclarai/profile.json",
         help="workspace profile (default .aclarai/profile.json)",
     )
-    commands = parser.add_subparsers(dest="command", required=True)
+    commands = parser.add_subparsers(dest="command", required=True, metavar="COMMAND")
     add_commands(commands)
-    commands.add_parser("status").add_argument(
+    sample = commands.add_parser("example", help="create a synthetic JSON export")
+    sample.add_argument(
+        "--output",
+        metavar="NAME.json",
+        help="create a new file here, otherwise print to stdout",
+    )
+    preview_cmd = commands.add_parser(
+        "preview", help="inspect exports without saving, or inspect a configured reader"
+    )
+    preview_cmd.add_argument("files", nargs="*", metavar="FILE")
+    ingest = commands.add_parser("import", help="import one or more local chat exports")
+    ingest.add_argument("files", nargs="+", metavar="FILE")
+    ingest.add_argument(
+        "--update",
+        action="store_true",
+        help="accept revisions to existing conversations",
+    )
+    ingest.add_argument(
+        "--skip-unsupported",
+        action="store_true",
+        help="import complete records and report skipped positions",
+    )
+    publish = commands.add_parser(
+        "publish", help="create or refresh the generated chat folder"
+    )
+    publish.add_argument(
+        "--vault",
+        required=True,
+        help="new or existing Markdown vault, separate from the workspace",
+    )
+    publish.add_argument(
+        "--dry-run", action="store_true", help="check the target without writing"
+    )
+    commands.add_parser(
+        "status", help="inspect the local collection or reader checkpoint"
+    ).add_argument(
         "--verify-history",
         action="store_true",
         help="read and validate each local evidence chain from the current checkpoint",
     )
-    for name in ("preview", "stop", "review"):
-        commands.add_parser(name)
-    for name in ("backfill", "resume", "follow"):
-        cmd = commands.add_parser(name)
+    commands.add_parser(
+        "review", help="find the chat preview or review proposed reader edits"
+    )
+    commands.add_parser("stop", help="reader only, ask the foreground process to stop")
+    for name, caption in (
+        ("backfill", "reconcile an authorized inventory"),
+        ("resume", "clear the stop flag and reconcile"),
+        ("follow", "poll in the foreground"),
+    ):
+        cmd = commands.add_parser(name, help="reader only, " + caption)
         cmd.add_argument("--batch", type=int, default=25)
         cmd.add_argument(
             "--cycles", type=int, default=0, help="return after N reconciliation passes"
@@ -201,7 +274,7 @@ def main() -> int:
         ("deliver", "install the exact reviewed folder without replacing anything"),
         ("withdraw", "return an unchanged delivered folder to private storage"),
     ):
-        destination = commands.add_parser(name, help=help_text)
+        destination = commands.add_parser(name, help="Hindsight only, " + help_text)
         destination.add_argument(
             "--vault", required=True, help="absolute destination vault path"
         )
@@ -216,12 +289,16 @@ def main() -> int:
             destination.add_argument(
                 "--api-plan", help="include all validated readings from this policy"
             )
-    history = commands.add_parser("lineage", help="inspect local evidence history")
+    history = commands.add_parser(
+        "lineage", help="Hindsight only, inspect local evidence history"
+    )
     history.add_argument("source")
     history.add_argument(
         "--resolve", metavar="ID", help="verify a logical ID against the provider"
     )
-    decision = commands.add_parser("relate", help="record a local evidence decision")
+    decision = commands.add_parser(
+        "relate", help="Hindsight only, record a local evidence decision"
+    )
     decision.add_argument("source")
     decision.add_argument("--head", required=True, help="exact reviewed history head")
     decision.add_argument(
@@ -241,9 +318,15 @@ def main() -> int:
         action="store_true",
         help="attest that both facts refer to the exact same source occurrence",
     )
-    commands.add_parser("reject").add_argument("group")
-    commands.add_parser("apply").add_argument("--approve", required=True)
-    commands.add_parser("rollback").add_argument("approval")
+    commands.add_parser(
+        "reject", help="reader only, decline an edit group"
+    ).add_argument("group")
+    commands.add_parser(
+        "apply", help="reader only, accept a reviewed edit group"
+    ).add_argument("--approve", required=True)
+    commands.add_parser(
+        "rollback", help="reader only, undo approved edits"
+    ).add_argument("approval")
     args = parser.parse_args()
     try:
         if args.command == "doctor":
@@ -264,12 +347,24 @@ def main() -> int:
         emit(result)
         if args.command == "doctor":
             return 0 if isinstance(result, dict) and result["ok"] else 2
-        return 2 if isinstance(result, dict) and result.get("phase") == "retry" else 0
+        return (
+            2
+            if isinstance(result, dict)
+            and (result.get("phase") == "retry" or result.get("held"))
+            else 0
+        )
     except Exception as exc:
         # Never echo remote bodies, credentials or private paths.
         reason = type(exc).__name__
         if isinstance(exc, SetupError):
             reason = str(exc)
+        elif isinstance(exc, ModuleNotFoundError) and exc.name in {
+            "aclarai_hindsight",
+            "aclarai_neo4j",
+        }:
+            reason = f"install_aclarai[{exc.name.removeprefix('aclarai_')}]"
+        elif isinstance(exc, FileNotFoundError) and not Path(args.profile).is_file():
+            reason = "missing_profile_run_aclarai_init"
         elif (
             args.command not in ("init", "doctor") and "aclarai.workflow" in sys.modules
         ):
