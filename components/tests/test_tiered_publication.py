@@ -8,7 +8,7 @@ import pytest
 import test_chat_workflow as chat_tests
 from aclarai import publication
 from aclarai.workflow import Held, Workspace
-from aclarai_obsidian import GENERATED, Conflict
+from aclarai_obsidian import GENERATED, Conflict, digest
 from test_chat_workflow import save_example
 from test_independent_workflow import GATE, MONITOR, Reader, profile, record
 
@@ -193,6 +193,42 @@ def test_legacy_scratch_is_never_repurposed(tmp_path):
         assert files(folder) == before and report["processed"] == 0
         view = reader_pages(p.state / report["library"])
         assert len(view) == 2 and len(view["concept", "Adaptive retries"][1]) == 2
+
+
+def test_legacy_graph_reference_accepts_only_the_exact_old_marker(tmp_path):
+    scope = replace(A.ref.scope, provider="neo4j", tags=("approved",))
+    p = replace(profile(tmp_path), scope=scope, incorporation=False)
+    reader = Reader(replace(A, ref=replace(A.ref, scope=scope), tags=scope.tags))
+    reader.current = replace(reader.current, scope=scope)
+    ws = Workspace(p)
+    state = ws.read()
+    del state["private_references"]
+    ws.file.write_text(json.dumps(state))
+    with ws:
+        assert ws.cycle(reader, 5)["phase"] == "settled"
+        entry = next(iter(ws.data["completed"].values()))
+        for stem in entry["files"]:
+            f = ws.pub.generated / (stem + ".md")
+            older = f.read_text().replace(
+                '["aclarai-generated","approved"]', '["approved","hindsight-generated"]'
+            )
+            assert "hindsight-generated" in older
+            f.write_text(older)
+            entry["files"][stem] = digest(older)
+        before = files(ws.pub.generated)
+        report = ws.cycle(reader, 5)
+        assert report["phase"] == "settled" and report["processed"] == 0
+        assert files(ws.pub.generated) == before
+        assert all(
+            b"aclarai-generated" in b
+            for b in files(ws.state / report["library"]).values()
+        )
+        # Even a matching checkpoint hash cannot bless a foreign body.
+        damaged = older + "unrelated change"
+        f.write_text(damaged)
+        entry["files"][stem] = digest(damaged)
+        assert "library" in ws.cycle(reader, 5)["holds"]
+        assert f.read_text() == damaged
 
 
 def test_collection_review_preserves_prior_preview_and_links(run, tmp_path):

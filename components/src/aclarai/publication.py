@@ -16,6 +16,7 @@ from aclarai_contracts import Page
 from aclarai_obsidian import (
     GENERATED,
     atomic_file,
+    canonical,
     delivery,
     digest,
     publish_library,
@@ -139,6 +140,16 @@ def _checkpoint_title(path: Path) -> str:
         return title
 
 
+def _older_graph_header(page: Page, data: bytes) -> bytes:
+    """Up to 0.3.0, all providers used the Hindsight exclusion marker."""
+
+    def tags(marker: str) -> bytes:
+        labels: str = canonical(sorted(set(page.tags) | {marker}))
+        return b"\ntags: " + labels.encode() + b"\n"
+
+    return data.replace(tags("aclarai-generated"), tags("hindsight-generated"), 1)
+
+
 def _pages(
     space: Workspace, inventory, readings: dict[str, str], *, tasks=None, scratch=False
 ) -> tuple[dict[str, bytes], dict[str, int]]:
@@ -179,6 +190,14 @@ def _pages(
                 page = replace(page, title=_checkpoint_title(source / name))
                 local = (page,)
                 name, data = render(space.p.scope, page)
+            if (
+                not private
+                and space.p.scope.provider == "neo4j"
+                and entry["files"].get(name[:-3]) != digest(data.decode())
+            ):
+                # Check only the exact old rendering against the checkpoint
+                # and the file. Leave incoming links and original bytes intact.
+                data = _older_graph_header(page, data)
             hashes[name[:-3]] = digest(data.decode())
             expected.add(name)
             if not intact(source / name, data):

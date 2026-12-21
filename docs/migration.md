@@ -52,6 +52,8 @@ Legacy 1.x clients, unrelated schemas and changes of provider need an explicit m
 
 Existing checkpoints can have incoming links from reviewed edits. The upgrade keeps those references in scratch. After a complete settled pass with evidence, open the `library` path reported by `aclarai status` relative to the private state directory, usually `.aclarai/state/previews/<digest>/`. A new workspace instead keeps individual checkpoints in private state and the combined collection in `Aclarai Generated/` under scratch. A hold can leave the prior view in place.
 
+Some 0.3.0 Neo4j references carry the older `hindsight-generated` marker. Keep those files intact. The reader recognizes the exact old format, checks the saved fingerprint and uses the current marker in the combined preview.
+
 An existing delivery stays unchanged. Retain the original workspace and receipt even after withdrawal. Each workspace can approve one delivery. For a different set of files use a new Hindsight workspace set up with `--no-incorporation`. Plan and inspect the combined collection again. Choose a folder that does **not yet exist** inside an existing Obsidian vault. Even an empty existing folder blocks [delivery](../components/README.md#delivery-to-an-existing-vault).
 
 ## Special cases
