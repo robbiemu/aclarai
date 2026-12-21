@@ -146,6 +146,15 @@ def compare_studies(run, root: Path) -> None:
             assert run(*reader, cmd, *destination, "--approve", plan["approval"])[
                 "changed"
             ]
+        revised = second["text"].replace("improved", "did not improve")
+        rows[1] = dict(second, text=revised)
+        after = library()
+        for key in (
+            ("synthesis", "Adaptive retries across sources"),
+            ("concept", "Adaptive retries"),
+        ):
+            assert after[key][0] == updated[key][0]
+            assert "both results could hold" in after[key][1]
 
     path = root / "studies.json"
     path.write_text(
@@ -166,14 +175,25 @@ def compare_studies(run, root: Path) -> None:
     assert (report["summaries"], report["concepts"], report["subjects"]) == (2, 2, 1)
     run(*args, "publish", "--vault", "StudyVault")
     vault = root / "StudyVault/aclarai"
-    (reading,) = (
-        f.read_text()
+    (summary,) = (
+        f
         for f in vault.glob("Summary-*.md")
-        if "Adaptive retries" in f.read_text().splitlines()[2]
+        if "# Summary · Adaptive retries" in f.read_text()
     )
+    reading = summary.read_text()
     assert "brief injected failures and sustained failures" in reading
     assert len(set(re.findall(r"Chat-[a-f0-9]+\.md#turn-1", reading))) == 2
     assert "differ" in next(vault.glob("Subject-*.md")).read_text()
+    path.write_text(path.read_text().replace(second["text"], revised))
+    assert run(*args, "import", str(path), "--update")["revised"] == 1
+    review = run(*args, "review")
+    preview = (root / "studies" / review["preview"]).parent / summary.name
+    assert (
+        "both results could hold" in preview.read_text()
+        and reading == summary.read_text()
+    )
+    run(*args, "publish", "--vault", "StudyVault")
+    assert summary.read_bytes() == preview.read_bytes()
 
 
 class Graph:

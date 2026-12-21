@@ -166,7 +166,7 @@ aclarai import studies.json --update
 aclarai review
 ```
 
-The preview counts one revision. In the new private **Adaptive retries** summary the reports now disagree. The original vault still describes a benefit under both conditions. After comparing the two versions, use `aclarai publish --vault Vault` and reopen the same summary. You can still follow each report to its own transcript.
+The preview counts one revision. The new private **Adaptive retries** summary reports a benefit during brief failures and none during sustained failures. Both results could hold because the conditions differ. The original vault still describes a benefit under both conditions. After comparing the two versions, use `aclarai publish --vault Vault` and reopen the same summary. You can still follow each report to its own transcript.
 
 ## Privacy and recovery
 

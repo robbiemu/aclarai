@@ -115,7 +115,8 @@ def test_reader_revision_changes_in_place_and_failed_read_preserves_output(tmp_p
         )
         assert ws.cycle(Reader(A, revised), 10)["phase"] == "settled"
         revised_name, refs, body = reader_pages(folder)["concept", "Adaptive retries"]
-        assert name == revised_name and "disagree" in body
+        assert name == revised_name and "both results could hold" in body
+        assert "no such benefit during sustained failures" in body
         assert {r["revision"] for r in refs} == {"r1", "r2"}
         before = files(folder)
         partial = Reader(A)
