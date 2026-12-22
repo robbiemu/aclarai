@@ -1,6 +1,6 @@
 # How aclarai builds a vault
 
-The installed `aclarai` command coordinates one source per workspace. A new workspace holds local exports. A reader workspace selects an existing Hindsight bank or Neo4j partition. The [package manifest](../components/src/aclarai/compatibility.json) records the exact versions and required functions for each capability. All packages in the 0.5.0 set share contract API 1.
+The installed `aclarai` command coordinates one source per workspace. A new workspace holds local exports. A reader workspace selects an existing Hindsight bank or Neo4j partition. The [package manifest](../components/src/aclarai/compatibility.json) records the exact versions and required functions for each capability. All packages in the 0.6.0 set share contract API 1.
 
 ## Local conversations
 
@@ -22,7 +22,11 @@ Hindsight supports native Page verification, local evidence history and one-time
 
 ### From a Hindsight change to an updated page
 
-The [sync command](../components/SYNC.md) has its own approval, checkpoint and output folder. It shares the bounded scan loop, evidence grouping and link checks with the ordinary reader. A private cache stores unresolved groups keyed by source content and any exact reviewed reading. The host rechecks citations, reuses intact groups and recomputes the combined view. The publisher checks the prior set and stages a complete replacement outside the vault. It rechecks the source before swapping the owned directory. Processing is incremental at the group level. Reads and final assembly still cover the full selection.
+The [sync command](../components/SYNC.md) has its own approval, checkpoint and output folder. It shares the bounded scan loop, evidence grouping and link checks with the ordinary reader. A private cache stores unresolved groups keyed by source content and any exact reviewed reading. The host rechecks citations and reuses intact groups. It also caches the most recent combined pages for an exact match on the processing version, scope, evidence and unresolved groups. The publisher checks the prior set and stages a complete replacement outside the vault. It rechecks the source before swapping the owned directory. A changed selection requires a fresh comparison across the full set. The original summaries for unchanged groups remain reusable.
+
+With [event delivery](../components/SYNC.md#refresh-after-hindsight-finishes), the Hindsight reader verifies the timestamped signature, event type and bank. A loopback receiver commits a digest of the signed event ID before replying. A separate lock allows one event worker per workspace. Its delivery thread can still record notifications while the foreground thread verifies evidence. One scan covers a snapshot of pending receipts. Only a verified `current` or published `partial` result retires that snapshot. Later arrivals remain pending for a follow-up. Repeated deliveries cannot reset a completed receipt.
+
+Startup and a daily check recover changes even when a webhook never arrives. A crash between the vault swap and receipt completion may cause another read. The group and combined caches allow reuse, and a matching publication receipt prevents an unnecessary swap. The event queue and the vault have separate transactions. No payload supplies evidence, widens a permission or authorizes a paid request.
 
 The optional [screened path](../components/SYNC.md#screened-incremental-handoff) uses a separate historical campaign profile. It evaluates receipt history and eligibility before requesting fact text. Matching historical work stays frozen. A new staged group can cite an eligible historical fact as support. A missing or disputed group stays out of the view. Private draft receipts and the original campaign survive later changes.
 

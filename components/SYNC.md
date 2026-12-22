@@ -50,13 +50,55 @@ Open `Aclarai Updates/Aclarai-Updates.md`. Keep personal notes outside this fold
 aclarai --profile "$PROFILE" sync --vault "$VAULT" --run
 ```
 
-For automatic refreshes while a terminal is open, run the following. Ctrl-C ends polling and retains the approval and last installed view. You can restart with the same command. No service or schedule is installed.
+## Refresh after Hindsight finishes
+
+Suppose a new trial arrives while aclarai is updating a comparison. The current pass can finish or retry if its evidence changed. The next check picks up the new trial without starting a second publisher. Chat replies and Hindsight's delivery worker can continue while aclarai works.
+
+Use this option when the bank can send signed webhooks and the same machine can run the approved client. The command checks the full authorized scope at startup, on a burst of successful completions and every 24 hours while running. The daily check can catch missed notifications, corrections and deletions. Traffic does not postpone its deadline. If a scan or retry is in progress, it waits for that work. There is no regular bank polling between these checks. The client only retries unfinished work.
+
+**Check who can receive the notification.** A bank webhook includes metadata from the entire bank. The listener and any relay see the raw notification before reader tags or screening apply. Depending on the event, that can include document IDs, tags or failure details. Use this mode only where everyone handling delivery is authorized to receive that metadata. Otherwise use a [manual check or polling](#check-once-or-poll).
+
+### Set up delivery
+
+1. Complete the [preview and approval](#approve-the-folder-and-refresh-it). Stop any existing `sync --follow` process for this workspace. Keep one publisher per destination.
+2. Agree on a dedicated random signing secret with the bank administrator. Use 32–1024 printable ASCII characters without spaces. Keep one line in an owner-only file (0600) outside the vault, scratch and state. Use its absolute physical path for `HOOK_KEY`. Keep the reader token separate.
+3. Start the command below. Choose an available loopback port. Add `--screened` for an approved [screened handoff](#screened-incremental-handoff). Keep this terminal open.
+4. Have the administrator register an enabled, bank-specific **POST** webhook to `http://127.0.0.1:8765/hindsight` using the same port and signing secret. Select `consolidation.completed`. Confirm the Hindsight worker can reach that loopback address. The client never registers a webhook.
 
 ```sh
-aclarai --profile "$PROFILE" sync --vault "$VAULT" --run --follow --interval 300
+aclarai --profile "$PROFILE" sync --vault "$VAULT" --run \
+  --webhook-port 8765 --webhook-secret-file "$HOOK_KEY"
 ```
 
-Every pass checks the full authorized scope. The client reuses verified source groups, generates new or revised ones and assembles the combined view. A complete withdrawal removes unsupported content from the managed view. The original delivery, historical drafts and private backups survive. A failed check can suspend the managed view until the next verified scan. Nothing updates while the command is stopped.
+Use an uncompressed body with a single `Content-Length` up to 64 KiB. Hindsight API slim 1.3.1 signs each delivery with `X-Hindsight-Signature-V2`. Keep the sender and receiver clocks within five minutes. Older unsigned deliveries cannot trigger a refresh. The server blocks private webhook destinations by default. A service owner can review `HINDSIGHT_API_WEBHOOK_ALLOWED_HOSTS` for the intended host. This setting affects other webhooks too. Restrict who can register destinations. A separate container or machine has its own loopback address. Use a reviewed private relay with authenticated transport that preserves the raw body and signature, or keep using manual checks. Keep the listener off public interfaces.
+
+**Which events should I use?** Consolidation gives observations time to settle. If an ordinary bank only produces direct facts, select `retain.completed` in Hindsight and add `--on-retain` to the command. This switches the trigger. For ordinary readers with native Pages enabled, also subscribe to `mental_model.refreshed` to pick up later Page changes. A failed operation or a different bank cannot start a scan. Event bodies never supply text for a page. The reader checks the approved bank, tags, eligibility and citations again.
+
+### Check that it works
+
+First look for `trigger` set to `startup`. After a completion, inspect `phase` and `events`. A burst usually produces an `event` pass. The trigger may also be `startup`, `daily`, `retry` or `catching_up`. The `events` count covers distinct pending notifications at the start of that pass. It can repeat until the batch finishes. Avoid adding counts across passes.
+
+Use `processed` to check how many source groups the pass handled. Even with zero processed groups, aclarai can reread all authorized evidence. Check `kinds` and `changed` to see what was published. An HTTP 204 confirms that a delivery was accepted or ignored. Publication happens separately.
+
+| What happens | What aclarai does |
+| --- | --- |
+| The same event is delivered twice | Records its ID digest in private state once. While those receipts are intact, a retry cannot queue another refresh, even after restart. |
+| Several changes arrive together | Collects them for up to one second before scanning. New arrivals during a scan share a follow-up check. |
+| The source is unchanged | Rechecks current evidence, links and destination receipts. Reuses verified source groups and the last matching combined view when cached. Leaves intact files in place. |
+| A scan fails or the process stops | Leaves unfinished events pending. Transient failures retry with increasing delays. A restart checks the bank even if publication finished before the receipt was marked complete. |
+| Hindsight misses a deletion | The next successful scan can withdraw unsupported pages. Without another event this may take until the daily check. Use `--run` once for an urgent check. |
+
+A running listener keeps one small receipt per distinct accepted event in `updates/events/receipts.sqlite3`. It stores no webhook bodies. Keep the database and private state together. A `partial` screened result completes that batch with only eligible groups and leaves the listener running. Check the reported exclusions. A `held` or `paused` result stops the listener. Ctrl-C also closes it. Restart it after changing the secret. Disable the webhook when you stop using it. [Revocation](#check-status-or-turn-off-updates) is a separate action.
+
+## Check once or poll
+
+Use `--run` alone whenever you need a fresh check. Without webhook delivery, `--run --follow` checks the source periodically in the foreground. Ctrl-C stops polling and keeps the approval. No service or schedule is installed.
+
+```sh
+aclarai --profile "$PROFILE" sync --vault "$VAULT" --run --follow --interval 86400
+```
+
+Every pass checks the full authorized scope. The client reuses verified source groups, generates new or revised ones and recomputes the combined view when the selection changes. It can cache one combined view up to 64 MiB in private state. Larger views are assembled on every check. A complete withdrawal removes unsupported content from the managed view. The original delivery, historical drafts and private backups survive. A failed check can suspend the managed view until the next verified scan. Nothing updates while the command is stopped.
 
 The default batch is 32 groups. Ordinary readers accept 1–512 and screened readers accept 1–32. `--seconds` limits the time for starting new groups to 1–360 seconds. Inventory checks, the final group, consolidation and publication can extend the total time. Catch-up continues across batches. Use `--cycles 1` to stop after one pass and repeat the command to continue. Foreground polling waits 60 seconds by default between completed checks.
 
@@ -84,7 +126,9 @@ Status becomes available after approval. A private preview alone has no approval
 aclarai --profile "$PROFILE" sync --vault "$VAULT" --status
 ```
 
-Status checks local receipts without reading the bank. `enabled` records permission to refresh. It says nothing about whether a process is running. Only an online check can establish currentness.
+Status checks local receipts and reports `current: false` because it never reads the bank. `enabled` records permission to refresh and `suspended` describes the managed view. Neither indicates whether a process is running. Only an online check can establish freshness.
+
+After the first listener start, `events_received` counts distinct accepted events and `events_pending` counts those still waiting for a finished scan. A retry with the same event ID leaves the first count unchanged. Status does not clear pending work. If the workspace is busy, try status again after the current pass.
 
 | Result | What to do |
 | --- | --- |
@@ -93,11 +137,11 @@ Status checks local receipts without reading the bank. `enabled` records permiss
 | `partial` | Screened checks have held, missing, blocked or deferred groups. Only eligible staged groups are listed. Exit code 2 can accompany an active approval. Check `enabled` and `changed`. |
 | `retry` | Check source availability, permissions, the profile and private checkpoint. A busy workspace has another writer. |
 | `held` | Check the vault identity, folder, files and receipts. Preserve edits before attempting recovery. |
-| `paused` | Polling stopped or a `STOP` file is present. Clear an ordinary workspace stop with `resume` only after authorizing a fresh read. |
+| `paused` | The command stopped or a `STOP` file is present. Clear an ordinary workspace stop with `resume` only after authorizing a fresh read. |
 
 A failed source check during an approved run attempts to replace an intact managed view with a suspension notice. An edit, changed vault, missing receipt, interrupted command or stop request can leave the previous files visible. Treat them as stale. A local copy cannot guarantee erasure from other devices. Keep a verified private backup and monitor disk space. Previous generated sets and checkpoints accumulate.
 
-To disable future refreshes and withdraw the generated references, stop polling and run the following offline.
+To disable future refreshes and withdraw the generated references, stop the listener or poller and run the following offline.
 
 ```sh
 aclarai --profile "$PROFILE" sync --vault "$VAULT" --revoke
@@ -147,7 +191,7 @@ aclarai --profile "$PROFILE" incremental --mode track
 aclarai --profile "$PROFILE" incremental --mode drafts --batch 8 --seconds 120
 ```
 
-Check the JSON report even when the command exits successfully. A private `incremental` check can return exit code 0 with a `held` phase. Review the `held` and `missing` counts before publishing. A `retry` phase returns exit code 2. For `sync`, a `held` or `partial` phase also returns exit code 2.
+Check the JSON report even when the command exits successfully. A private `incremental` check can return exit code 0 with a `held` phase. Review the `held` and `missing` counts before publishing. A command ending with `retry` returns exit code 2. For `sync`, ending with `held` or `partial` also returns exit code 2. An intermediate report from a running listener has no exit code.
 
 Read `Drafts.md` in private state. It lists immutable bundles of one to four cited pages. The renderer accepts up to 128 KiB of input and 1 MiB of combined output per group. The checkpoint records each receipt before the final rename. A failed check suspends the private links. Missing, disputed or superseded evidence loses its links. Never recreate the checkpoint to clear a hold.
 
@@ -161,7 +205,7 @@ Inspect the private preview and set `APPROVAL` as above. Frozen groups stay out 
 
 ```sh
 aclarai --profile "$PROFILE" sync --screened --vault "$VAULT" --approve "$APPROVAL"
-aclarai --profile "$PROFILE" sync --screened --vault "$VAULT" --run --follow --interval 300
+aclarai --profile "$PROFILE" sync --screened --vault "$VAULT" --run
 ```
 
-Only `sync` refreshes this vault folder. A separate `incremental` pass affects the private checkpoint and draft list. For a durable pause, create `STOP` inside the handoff state directory. Remove it when ready for another authorized check. Keep both hidden locators beside the profile, normally `.profile.json.incremental` and `.profile.json.updates`. Back up the whole private workspace together.
+For [live updates](#refresh-after-hindsight-finishes), add `--webhook-port 8765 --webhook-secret-file "$HOOK_KEY"` to this screened `--run` command and subscribe to `consolidation.completed`. Confirm authorization for bank-wide notification metadata before enabling delivery. Only `sync` refreshes this vault folder. A separate `incremental` pass affects the private checkpoint and draft list. For a durable pause, create `STOP` inside the handoff state directory. Remove it when ready for another authorized check. Keep both hidden locators beside the profile, normally `.profile.json.incremental` and `.profile.json.updates`. Back up the whole private workspace together.

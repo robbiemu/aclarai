@@ -1,8 +1,8 @@
 # Upgrade and rollback
 
-## Choose the matching 0.5.0 installation
+## Choose the matching 0.6.0 installation
 
-Use a fresh environment and the [verified kit](../release/OFFLINE.md). The host, Obsidian, Hindsight reader and administrator extension use 0.5.0. Reasoning and editor stay at 0.4.1. Contracts, import, Neo4j and Claimify stay at 0.4.0. All use contract API 1. The two earlier 0.3.0 builds had different uses. Identify your workspace by its profile and files before switching.
+Use a fresh environment and the [verified kit](../release/OFFLINE.md). The host, Hindsight reader and administrator extension use 0.6.0. Obsidian stays at 0.5.0. Reasoning and editor stay at 0.4.1. Contracts, import, Neo4j and Claimify stay at 0.4.0. All use contract API 1. The two earlier 0.3.0 builds had different uses. Identify your workspace by its profile and files before switching.
 
 | Earlier use | Kit file | Workspace action |
 | --- | --- | --- |
@@ -12,6 +12,14 @@ Use a fresh environment and the [verified kit](../release/OFFLINE.md). The host,
 | Raw graph extraction through the Python API | `extraction.txt` or `full.txt` | Supply the model explicitly. Use `full.txt` if you also require a reader. |
 
 Hindsight moved out of the default installation. An explicit reader profile with a missing extra fails diagnostics. Install the matching profile in a new environment. Never replace it with a chat profile to clear the error. New Hindsight setup scripts must include `init --backend hindsight` before reader options. The `importers` extra is an alias for the default capabilities. `claimify` selects extraction.
+
+## Coming from 0.5.0
+
+Your current chat, reader and delivery commands still work. An approved `Aclarai Updates/` folder keeps its original profile, state, scope and vault binding. Preserve the entire workspace and hidden locators. No historical import or new campaign is needed.
+
+To try [signed completion events](../components/SYNC.md#refresh-after-hindsight-finishes), stop the old foreground poller and keep a cold backup. Use `sync --vault "$VAULT" --status` with the original profile, adding `--screened` where applicable. Check that approval is active before starting the listener. Startup performs a full authorized read. The first check can build the private combined cache from existing groups. Recheck the page counts and links.
+
+The new client keeps event receipts in the private state directory. Before rollback, disable the webhook and stop the listener. Reconcile the last installed view with the approved workspace backup before resuming the earlier client. Avoid running both versions against one workspace.
 
 ## Coming from 0.4.1
 
@@ -26,7 +34,7 @@ Read the new summary, concept and subject pages at the reported preview path. Ru
 ## Identify your Hindsight workspace
 
 - An ordinary reader profile has `scope` and `connection`. The reviewed delivery build of 0.3.0 belongs here. Follow the upgrade steps below. An existing generated-only profile can preview [a separate maintained collection](../components/SYNC.md#preview-an-ordinary-reader). Keep the original delivery and receipt. For an existing API campaign, read the [exact matching rules](../components/SYNC.md#use-earlier-reviewed-interpretations).
-- A screened development handoff has `campaign`, `manifest` and `policy_sha256`. Use the [screened handoff instructions](../components/SYNC.md#screened-incremental-handoff) instead of ordinary reader commands. Keep the original private profile, hidden locator, full checkpoint, manifest and binding together. Do not initialize again. Check `incremental --status` offline first. After authorization, use `incremental --mode track` and compare the frozen, listed and held counts. Version 0.5.0 keeps the original evidence keys and verifies earlier bundles without overwriting them. Review the new rendering separately.
+- A screened development handoff has `campaign`, `manifest` and `policy_sha256`. Use the [screened handoff instructions](../components/SYNC.md#screened-incremental-handoff) instead of ordinary reader commands. Keep the original private profile, hidden locator, full checkpoint, manifest and binding together. Do not initialize again. Check `incremental --status` offline first. After authorization, use `incremental --mode track` and compare the frozen, listed and held counts. The current client keeps the original evidence keys and verifies earlier bundles without overwriting them. Review the new rendering separately.
 - A previous import by itself does not establish a screened campaign. Never invent a cutoff, regenerate missing receipts or use an unrestricted reader to bypass a blocked selection.
 
 ## Before switching readers

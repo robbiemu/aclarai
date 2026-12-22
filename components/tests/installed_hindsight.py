@@ -10,6 +10,7 @@ from pathlib import Path
 from urllib.parse import unquote_plus
 
 from disposable import disposable
+from installed_events import live_updates
 from scenarios import NOTES, TRIALS
 
 
@@ -197,6 +198,27 @@ def exercise(server, client):
         e["ref"]["unit_id"] == replacement.ref.unit_id for e in updated["evidence"]
     )
     assert run("backfill")["processed"] == 0
+    delivery = root / "delivery" / "profile.json"
+    destination = root / "Event Vault"
+    (destination / ".obsidian").mkdir(parents=True)
+    initialize("--no-incorporation", "--no-pages", profile=delivery)
+    sync = ("sync", "--vault", str(destination))
+    plan = run(*sync, profile=delivery)
+    assert run(*sync, "--approve", plan["approval"], profile=delivery)["current"]
+    folder = destination / "Aclarai Updates"
+    before_live = {p.name: p.read_bytes() for p in folder.glob("*.md")}
+    with live_updates(client, delivery, destination, root) as notify:
+        added = server.put(
+            "further",
+            "Adaptive retries maintained continuity in 24% of the extended trials.",
+        )
+        updated = notify()
+        assert updated["current"] and updated["processed"] == 1
+        assert {"subject", "topic", "synthesis"} <= updated["kinds"].keys()
+        assert any(added.ref.unit_id in p.read_text() for p in folder.glob("*.md"))
+        server.delete(added.ref.unit_id)
+        assert notify()["current"]
+        assert {p.name: p.read_bytes() for p in folder.glob("*.md")} == before_live
     requests = unquote_plus(capture.read_text())
     check_private(requests)
     assert not any(

@@ -302,30 +302,34 @@ class Session:
             "suspended": False,
         }
 
+    def prepare(self):
+        """Bind the approved source before opening a reader or event listener."""
+        self.profile = self._profile()
+        campaign = (
+            self.binding["campaign"] if self.args.run else self.args.reviewed_campaign
+        )
+        if campaign:
+            if isinstance(self.profile, Handoff):
+                raise Held("no API campaign in screened mode")
+            self.campaign_path = self.profile.external(Path(campaign).absolute())
+            self.campaign = load(self.campaign_path, 64 * 1024**2)
+            if not self.campaign:
+                raise Held("empty campaign")
+        self.identity = self._identity(self.profile)
+        if self.args.run and self.binding["identity"] != self.identity:
+            raise Held("sync authorization changed")
+
     def reconcile(self) -> dict[str, object]:
         if self.args.revoke:
             return self.revoke()
         if self.args.status:
-            return self.offline()
+            from .event_queue import counts
+
+            return {**self.offline(), **counts(self.root)}
         if os.path.lexists(self.stop):
             return {"phase": "paused", "current": False}
         try:
-            self.profile = self._profile()
-            campaign = (
-                self.binding["campaign"]
-                if self.args.run
-                else self.args.reviewed_campaign
-            )
-            if campaign:
-                if isinstance(self.profile, Handoff):
-                    raise Held("no API campaign in screened mode")
-                self.campaign_path = self.profile.external(Path(campaign).absolute())
-                self.campaign = load(self.campaign_path, 64 * 1024**2)
-                if not self.campaign:
-                    raise Held("empty campaign")
-            self.identity = self._identity(self.profile)
-            if self.args.run and self.binding["identity"] != self.identity:
-                raise Held("sync authorization changed")
+            self.prepare()
             if isinstance(self.profile, Handoff):
                 space = ScreenedUpdates(self, self.profile)
                 space.data = space.read()
@@ -343,19 +347,57 @@ class Session:
             raise
 
 
-def _pass(args, path, state) -> dict[str, object]:
+def _pass(args, path, state, binding=None) -> dict[str, object]:
     with exclusive(state):
         try:
-            return Session(args, path, state).reconcile()
+            session = Session(args, path, state)
+            if binding is not None and session.binding != binding:
+                raise SetupError("restart_after_sync_approval_change")
+            return session.reconcile()
         except (Held, Conflict):
             if args.run and os.path.lexists(state / "STOP"):
                 return {"phase": "paused", "current": False}
             raise
 
 
+def step(args, path, state, binding=None) -> dict[str, object]:
+    try:
+        status = _pass(args, path, state, binding)
+    except BlockingIOError:
+        status = {"phase": "retry", "reason": "busy", "current": False}
+    except Conflict:
+        status = {
+            "phase": "held",
+            "reason": "check_folder_and_receipts",
+            "current": False,
+        }
+    except SetupError:
+        raise
+    except Exception:
+        status = {
+            "phase": "retry",
+            "reason": "check_source_profile_and_state",
+            "current": False,
+        }
+    return {**status, "external_calls": 0, "external_spend": 0}
+
+
 def execute(args, emit) -> dict[str, object]:
+    port = getattr(args, "webhook_port", None)
+    secret = getattr(args, "webhook_secret_file", None)
     if (
         (args.follow and not args.run)
+        or (
+            port is not None
+            and (
+                not args.run
+                or args.follow
+                or not secret
+                or not 1 <= port <= 65535
+                or args.interval is not None
+            )
+        )
+        or (port is None and (secret is not None or getattr(args, "on_retain", False)))
         or (
             args.reviewed_campaign
             and (args.screened or args.run or args.status or args.revoke)
@@ -363,34 +405,25 @@ def execute(args, emit) -> dict[str, object]:
         or not 1 <= args.batch <= (32 if args.screened else 512)
         or not 1 <= args.seconds <= 360
         or args.cycles < 0
-        or not math.isfinite(args.interval)
-        or args.interval < 1
+        or (
+            args.interval is not None
+            and (not math.isfinite(args.interval) or args.interval < 1)
+        )
     ):
         raise SetupError("invalid_sync_controls_see_help")
     path = Path(args.profile).absolute()
     state = _locate(path, args)
     cycles = 0
     try:
-        while True:
+        if port is not None:
+            from .events import serve
+
             try:
-                status = _pass(args, path, state)
-            except BlockingIOError:
-                status = {"phase": "retry", "reason": "busy", "current": False}
-            except Conflict:
-                status = {
-                    "phase": "held",
-                    "reason": "check_folder_and_receipts",
-                    "current": False,
-                }
-            except SetupError:
-                raise
-            except Exception:
-                status = {
-                    "phase": "retry",
-                    "reason": "check_source_profile_and_state",
-                    "current": False,
-                }
-            result = {**status, "external_calls": 0, "external_spend": 0}
+                return serve(args, path, state, emit)
+            except BlockingIOError as exc:
+                raise SetupError("sync_workspace_or_listener_busy") from exc
+        while True:
+            result = step(args, path, state)
             cycles += 1
             if (
                 result["phase"] in {"paused", "held"}
@@ -400,7 +433,7 @@ def execute(args, emit) -> dict[str, object]:
                 return result
             emit(result)
             if result["phase"] != "catching_up":
-                until = time.monotonic() + args.interval
+                until = time.monotonic() + (args.interval or 60)
                 while time.monotonic() < until and not os.path.lexists(state / "STOP"):
                     time.sleep(max(0, min(0.25, until - time.monotonic())))
     except KeyboardInterrupt:
