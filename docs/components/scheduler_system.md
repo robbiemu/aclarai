@@ -1,5 +1,7 @@
 # Scheduler System
 
+> **Legacy service archive.** This page describes the earlier service stack or its design. For the installed client, see the [chat guide](../chat-exports.md) and [current architecture](../architecture.md).
+
 The scheduler system provides periodic job execution infrastructure for the aclarai ecosystem using APScheduler (Advanced Python Scheduler).
 
 ## Overview

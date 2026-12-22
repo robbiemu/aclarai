@@ -1,23 +1,40 @@
-# aclarai 0.2.0
+# aclarai 0.5.0 beta
 
-This first coordinated beta turns scoped Hindsight evidence into local syntheses and topic pages. It proposes cited changes to human notes for review. Stop and resume a backfill, follow a changing session, or rebuild from the current authorized inventory. No background job starts at installation.
+Read summaries across exported AI conversations and follow each point to a speaker and turn. Concept pages collect examples and limits. Subject pages explain what connects the concepts. Local writing requires no model, Claimify, reader or API key. It works best with explicit statements in English. Review conclusions against their sources.
 
-## Start here
+## Keep Hindsight references up to date
 
-Use a new virtual environment on macOS or Linux with CPython 3.11–3.14. Work in an empty directory outside your vault.
+Preview a verified collection and approve ongoing updates to a separate `Aclarai Updates/` folder in Obsidian. The client can then check in the foreground, reuse intact groups and update the connected summaries, concepts, topics and subjects. It can reuse matching reviewed readings and makes no new paid calls. A dedicated screened endpoint also supports eligible changes after an approved historical campaign. See `components/SYNC.md` in the kit. Existing imports and one-time deliveries keep their own files.
+
+## Try the sample
+
+Use standard CPython 3.11–3.14 on macOS or Linux. Verify the approved SHA-256 and provenance of `aclarai-0.5.0-offline.zip` before extracting it outside your vault. From the extracted kit, run the following.
 
 ```sh
-python3 -m venv .venv
-. .venv/bin/activate
-python -m pip install aclarai==0.2.0
+python3 -I -B verify.py
+ENV_DIR=$(mktemp -d ../aclarai-env.XXXXXX)
+python3 -m venv "$ENV_DIR"
+. "$ENV_DIR/bin/activate"
+python -m pip install --no-index --find-links ./wheels --only-binary=:all: --require-hashes -r requirements/default.txt
+python -m pip check
+TRIAL=$(mktemp -d ../aclarai-trial.XXXXXX)
+cd "$TRIAL"
 aclarai init
-aclarai doctor --offline
+aclarai doctor
+aclarai example --output garden-example.json
+aclarai preview garden-example.json
+aclarai import garden-example.json
+aclarai publish --vault Vault
 ```
 
-The client needs an existing restricted reader to reach a knowledge backend. Supply the file path to the credential, never its value. Run `aclarai doctor` and `aclarai preview` before `aclarai backfill`. Local paragraph edits require approval. No service changes, paid requests or real vault enrollment are part of setup.
+Open `Vault/aclarai/Index.md`. Two chats about a school rain garden produce eleven pages. Read the **Rain garden** summary for the site decision, then follow **Drainage** to see the test that still needs a result. Use a separate workspace for personal exports. Protect the vault and private snapshots.
 
-- Choose `aclarai[neo4j]` for a Neo4j partition, `aclarai[extraction]` for raw import with an injected model, or `aclarai[full]` for both. Each workspace uses one backend. The optional Hindsight server extension is administered separately.
-- The main downloads are `compatibility.json`, `aclarai-0.2.0-offline.zip`, the client wheel, source archive and `SHA256SUMS`. Verify the approved archive digest and build provenance before extraction. The kit includes all four client profiles.
-- Previous private 1.x builds used a different distribution name with the same launcher. Use a fresh environment, verify the entire workspace backup and keep the old environment for rollback. Review earlier raw citations before reimporting. Never assume that identical text proves two Hindsight facts have the same source occurrence.
+## Upgrading
 
-Read the [workspace guide](https://github.com/robbiemu/aclarai/blob/v0.2.0/components/README.md), [migration and rollback](https://github.com/robbiemu/aclarai/blob/v0.2.0/docs/migration.md) and [offline instructions](https://github.com/robbiemu/aclarai/blob/v0.2.0/release/OFFLINE.md). Local interpretation has limited English coverage. Complete inventory scans trade speed for conservative reconciliation. This beta is for isolated workspaces with human oversight.
+- Hindsight remains optional. Use `requirements/hindsight.txt` for an existing Hindsight profile. Keep the original profile, paths and private state. Skip `init`. For an ordinary reader run `aclarai doctor --offline` before reconnecting. For a screened handoff run `aclarai --profile "$PROFILE" incremental --status` and follow `components/SYNC.md`. For new delivery from an existing bank use `aclarai init --backend hindsight --no-incorporation` in a fresh workspace.
+- Select `neo4j.txt` for an initialized graph partition, `extraction.txt` for the optional Claimify API or `full.txt` for all client capabilities. The server extension remains a separate administrator installation.
+- From 0.4.0 chat workspaces run `aclarai review` and inspect the new preview before publishing again. The previous preview stays private.
+- After a settled reader pass, check `library` in `aclarai status`. Open `Aclarai Generated/` under scratch for workspaces created with 0.4.1 or later. If the path starts with `previews/`, open it under private state. This preserves older links to individual scratch files.
+- The host, Obsidian, Hindsight reader and administrator extension use 0.5.0. Reasoning and editor stay at 0.4.1. Contracts, import, Neo4j and Claimify stay at 0.4.0. All use contract API 1. Keep a verified cold backup, reconcile any API ledger and retain the previous environment for rollback.
+
+The verified kit includes `docs/chat-exports.md`, `docs/migration.md` and a reader guide in `components/README.md`. The manifest records the matching [host source](https://github.com/robbiemu/aclarai) commit. The release asset set includes the source distribution, wheel, offline kit, compatibility manifest and `SHA256SUMS`.

@@ -1,5 +1,7 @@
 # HNSW-based Concept Detection System
 
+> **Legacy service archive.** This page describes the earlier service stack or its design. For the installed client, see the [chat guide](../chat-exports.md) and [current architecture](../architecture.md).
+
 This document describes the HNSW-based concept detection system implemented for aclarai, which uses hnswlib for fast similarity search and concept deduplication.
 
 ## Overview
@@ -214,4 +216,4 @@ uv run pytest services/aclarai-core/tests/test_concept_processor.py -v
 
 - [HNSW Algorithm Paper](https://arxiv.org/abs/1603.09320)
 - [hnswlib Library](https://github.com/nmslib/hnswlib)
-- [Concept Architecture](docs/arch/on-concepts.md)
+- [Concept Architecture](../arch/on-concepts.md)

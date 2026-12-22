@@ -20,6 +20,23 @@ def in_vault(path: Path) -> bool:
     )
 
 
+def within(path: Path, root: Path) -> bool:
+    """Check physical ancestry too, including case aliases on folded volumes."""
+    if path.is_relative_to(root):
+        return True
+    try:
+        expected = root.stat()
+    except FileNotFoundError:
+        return False
+    for entry in (path, *path.parents):
+        try:
+            if os.path.samestat(entry.stat(), expected):
+                return True
+        except FileNotFoundError:
+            continue
+    return False
+
+
 def private_directory(path: Path) -> bool:
     """Require an accessible, private physical directory without changing it."""
     try:
@@ -31,6 +48,23 @@ def private_directory(path: Path) -> bool:
             and info.st_mode & 0o777 == 0o700
             and os.access(path, os.R_OK | os.W_OK | os.X_OK)
         )
+    except OSError:
+        return False
+
+
+def intact(path: Path, expected: bytes) -> bool:
+    try:
+        with os.fdopen(
+            os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb"
+        ) as stream:
+            meta = os.fstat(stream.fileno())
+            return (
+                stat.S_ISREG(meta.st_mode)
+                and meta.st_uid == os.getuid()
+                and meta.st_nlink == 1
+                and meta.st_size == len(expected)
+                and stream.read(len(expected) + 1) == expected
+            )
     except OSError:
         return False
 
@@ -58,8 +92,14 @@ class Profile:
         if set(obj) - {"scope", "vault", "state", "connection", "incorporation"}:
             raise ValueError("unknown profile setting")
         scope = from_dict(Scope, obj["scope"])
-        if scope.provider not in {"hindsight", "neo4j"}:
+        if scope.provider not in {"chats", "hindsight", "neo4j"}:
             raise ValueError("unknown authority")
+        if scope.provider == "chats" and (
+            scope.tags
+            or obj["connection"] != {}
+            or obj.get("incorporation") is not False
+        ):
+            raise ValueError("invalid local chat profile")
         vault, state = (Path(obj[k]) for k in ("vault", "state"))
         if (
             not all(p.is_absolute() and p.resolve() == p for p in (state, vault))
@@ -68,8 +108,8 @@ class Profile:
             or in_vault(vault)
             or in_vault(state)
             or (state.exists() and not state.is_dir())
-            or state.is_relative_to(vault)
-            or vault.is_relative_to(state)
+            or within(state, vault)
+            or within(vault, state)
         ):
             raise ValueError("use absolute independent scratch and state paths")
         if type(obj.get("incorporation", True)) is not bool:
@@ -83,19 +123,23 @@ class Profile:
         if (
             not ref.is_absolute()
             or ref.resolve() != ref
-            or ref.is_relative_to(self.vault)
-            or ref.is_relative_to(self.state)
+            or within(ref, self.vault)
+            or within(ref, self.state)
             or in_vault(ref.parent)
             or (ref.exists() and ref.stat().st_nlink != 1)
         ):
             raise ValueError("unsafe local reference")
         return ref
 
-    def validate_connection(self) -> Path:
+    def validate_connection(self) -> Path | None:
         """Validate references and options without opening credentials or a socket."""
         options = self.connection
         if not isinstance(options, dict):
             raise ValueError("invalid connection")
+        if self.scope.provider == "chats":
+            if options or self.scope.tags or self.incorporation:
+                raise ValueError("chat imports have no reader settings")
+            return None
         if self.scope.provider == "hindsight":
             if (
                 type(options.get("batch_size", 100)) is not int
@@ -138,6 +182,8 @@ class Profile:
     @contextmanager
     def connect(self, *, diagnostic=False):
         token = self.validate_connection()
+        if token is None:
+            raise ValueError("local imports have no remote reader")
         options = self.connection.copy()
         if self.scope.provider == "hindsight":
             module = component("hindsight", "HindsightProvider", "EvidenceJournal")

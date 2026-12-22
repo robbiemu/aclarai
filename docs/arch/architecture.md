@@ -1,5 +1,7 @@
 # aclarai Deployment Architecture (Docker Compose Edition)
 
+> **Legacy service archive.** This page describes the earlier service stack or its design. For the installed client, see the [chat guide](../chat-exports.md) and [current architecture](../architecture.md).
+
 This document outlines a containerized architecture for **aclarai**, leveraging Docker Compose to manage heavy backend components such as Neo4j (graph DB), Postgres (vector DB), and scheduled automation jobs. This approach supports local and small-team deployments with strong isolation, observability, and development ergonomics.
 
 ---

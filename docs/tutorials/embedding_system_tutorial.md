@@ -1,5 +1,7 @@
 # Embedding System Tutorial
 
+> **Legacy service archive.** This page describes the earlier service stack or its design. For the installed client, see the [chat guide](../chat-exports.md) and [current architecture](../architecture.md).
+
 This tutorial walks you through using the aclarai embedding system to process utterance chunks and store them as semantic vectors in PostgreSQL.
 
 ## Prerequisites
@@ -632,4 +634,4 @@ def process_with_retry(
 
 - Explore the [Embedding System Architecture](../components/embedding_system.md) for deeper technical details
 - Check out the [Vector Store Documentation](../arch/on-vector_stores.md) for storage optimization
-- See [Configuration Guide](../arch/design_config_panel.md) for advanced settings
+- See [Configuration panel overview](../components/config_panel.md)

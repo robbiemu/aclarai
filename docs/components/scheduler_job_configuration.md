@@ -1,5 +1,7 @@
 # Scheduler Job Configuration
 
+> **Legacy service archive.** This page describes the earlier service stack or its design. For the installed client, see the [chat guide](../chat-exports.md) and [current architecture](../architecture.md).
+
 ## UI-Configurable Parameters
 The following job parameters can be configured through the Aclarai UI panel under the "Highlight & Summary" section:
 
@@ -268,5 +270,5 @@ Some legacy environment variables can override job configuration:
 ## Related Documentation
 
 - [Scheduler Setup Guide](../guides/scheduler_setup_guide.md) - How to add new scheduled jobs
-- [Configuration Panel Design](../arch/design_config_panel.md) - UI design for job configuration
-- [Review Panel Design](../arch/design_review_panel.md) - UI design for job monitoring
+- [Configuration panel overview](../components/config_panel.md)
+- [Review panel overview](../components/review_panel.md)

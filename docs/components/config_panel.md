@@ -1,5 +1,7 @@
 # Configuration Panel
 
+> **Legacy service archive.** This page describes the earlier service stack or its design. For the installed client, see the [chat guide](../chat-exports.md) and [current architecture](../architecture.md).
+
 ## Highlight & Summary Section
 The "Highlight & Summary" section provides configuration controls for the Subject Summary and Concept Summary agents:
 
@@ -164,7 +166,7 @@ logger.error(
 
 ## Related Documentation
 
-*   [Configuration Panel Design](../arch/design_config_panel.md) - Detailed design specification.
+*   [UI overview](../components/ui_system.md)
 *   `settings/aclarai.config.yaml` - The user's configuration file.
 *   `shared/aclarai_shared/aclarai.config.default.yaml` - Default system configuration.
 *   [UI System](./ui_system.md) - Overview of the UI system.

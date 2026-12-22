@@ -1,3 +1,5 @@
+> **Legacy service archive.** This page describes the earlier service stack or its design. For the installed client, see the [chat guide](../chat-exports.md) and [current architecture](../architecture.md).
+
 Let's walk through an example of processing conversatino turns, clearly separating:
 
 * Sentence →

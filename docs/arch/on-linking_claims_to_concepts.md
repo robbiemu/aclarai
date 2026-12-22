@@ -1,5 +1,7 @@
 ## 🧠 Purpose
 
+> **Legacy service archive.** This page describes the earlier service stack or its design. For the installed client, see the [chat guide](../chat-exports.md) and [current architecture](../architecture.md).
+
 This document defines how aclarai links extracted `(:Claim)` nodes to existing `(:Concept)` nodes using LLM-based classification. These links represent semantic relationships such as `SUPPORTS_CONCEPT`, `MENTIONS_CONCEPT`, and `CONTRADICTS_CONCEPT`. Each link carries metadata scores that capture the confidence, entailment, and informational coverage of the connection.
 
 ---

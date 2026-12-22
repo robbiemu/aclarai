@@ -1,5 +1,7 @@
 # aclarai Claimify Pipeline System Documentation
 
+> **Legacy service archive.** This page describes the earlier service stack or its design. For the installed client, see the [chat guide](../chat-exports.md) and [current architecture](../architecture.md).
+
 This document provides comprehensive documentation for the aclarai Claimify pipeline system, which extracts high-quality claims from Tier 1 content through a three-stage process.
 
 ## Overview

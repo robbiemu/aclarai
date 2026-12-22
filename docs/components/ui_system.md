@@ -1,5 +1,7 @@
 # aclarai UI System
 
+> **Legacy service archive.** This page describes the earlier service stack or its design. For the installed client, see the [chat guide](../chat-exports.md) and [current architecture](../architecture.md).
+
 This document provides a comprehensive overview of the aclarai User Interface (UI) system, which is built using the Gradio framework.
 
 ## Overview
@@ -20,10 +22,10 @@ The aclarai UI is composed of several distinct panels, each designed for a speci
 -   **Purpose:** To ingest conversation files from various sources.
 -   **Features:**
     -   A file picker supporting drag-and-drop for formats like `.json`, `.csv`, and `.txt`.
-    -   Automatic format detection using the pluggable import system.
+    -   Format checks using the configured plugins.
     -   A "Live Import Queue" that provides real-time feedback on the status of each file (Imported, Failed, Fallback, Skipped).
-    -   A post-import summary with statistics and links to the generated Tier 1 files.
--   **Design Document:** [aclarai Import Panel Design](../../docs/arch/design_import_panel.md)
+    -   A conversion summary for review. The current legacy UI previews files in memory.
+-   [Panel overview](gradio_import_panel.md)
 
 ### 2. Review & Automation Status Panel
 -   **Purpose:** To review extracted data and manage system automation.
@@ -32,7 +34,7 @@ The aclarai UI is composed of several distinct panels, each designed for a speci
     -   A detailed view for inspecting individual claims and their evaluation scores.
     *   A global "Pause/Resume Automation" control.
     *   A log preview for scheduled jobs.
--   **Design Document:** [aclarai Review & Automation Status Panel Design](../../docs/arch/design_review_panel.md)
+-   [Panel overview](review_panel.md)
 
 ### 3. Configuration Panel
 -   **Purpose:** To allow users to tune system parameters and agent behavior.
@@ -46,7 +48,7 @@ The aclarai UI is composed of several distinct panels, each designed for a speci
         -   Trending Topics configuration (window, thresholds, filename patterns)
         -   Real-time filename previews with date substitution
         -   Comprehensive validation with clear error messages
--   **Design Document:** [aclarai Configuration Panel Design](../../docs/arch/design_config_panel.md)
+-   [Panel overview](config_panel.md)
 
 
 ## Development & Testing

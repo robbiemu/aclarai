@@ -1,5 +1,7 @@
 # Block Syncing Loop Implementation
 
+> **Legacy service archive.** This page describes the earlier service stack or its design. For the installed client, see the [chat guide](../chat-exports.md) and [current architecture](../architecture.md).
+
 This document describes the implementation of the reactive block synchronization loop, which processes dirty block notifications from the vault-watcher service.
 
 ## Overview

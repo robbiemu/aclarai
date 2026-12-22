@@ -1,5 +1,7 @@
 ## 🔍 What tool does **Claimify** use for noun phrase extraction?
 
+> **Legacy service archive.** This page describes the earlier service stack or its design. For the installed client, see the [chat guide](../chat-exports.md) and [current architecture](../architecture.md).
+
 Claimify uses **spaCy** — specifically, it leverages:
 
 * `en_core_web_sm` or `en_core_web_trf` models

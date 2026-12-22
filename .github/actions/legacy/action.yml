@@ -14,43 +14,43 @@ runs:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       with:
         repository: robbiemu/aclarai-contracts
-        ref: e477c9e232e30499460f80d9aa61bd8ac0b008fc
+        ref: ab1c707ee556f7b1d84ddfd8b98bef4af7a29806
         path: .release-inputs/aclarai-contracts
         persist-credentials: false
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       with:
         repository: robbiemu/aclarai-import
-        ref: 2921bd3585c9bbbd5fa51d69802ecd1fac7f945e
+        ref: 5db3c6ccc46f7b76741452af68f7bcec670cab23
         path: .release-inputs/aclarai-import
         persist-credentials: false
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       with:
         repository: robbiemu/aclarai_claimify
-        ref: c5b3871e667afac4a547dcb9a69cf72edac37cb7
+        ref: 20f34af85aa8658344bd20d535dfa83c43c613f4
         path: .release-inputs/aclarai-claimify
         persist-credentials: false
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       with:
         repository: robbiemu/aclarai-reasoning
-        ref: fa53a005e14ef95232685e863d65bacedb5c9e55
+        ref: 001ed96161decfcbc21cd49e3b3420b70d7bb24f
         path: .release-inputs/aclarai-reasoning
         persist-credentials: false
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       with:
         repository: robbiemu/aclarai-neo4j
-        ref: 45ea79905363c138e7ee9c9d4eda42359d4c14fd
+        ref: e7e4a12c138f665e109d6e14b768e765cae3e3ce
         path: .release-inputs/aclarai-neo4j
         persist-credentials: false
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       with:
         repository: robbiemu/aclarai-obsidian
-        ref: 1c5bc009afc039d4c5d8099c0eaa589f30a785e3
+        ref: ea5b3b3350fa04aa964ec5fe60bd2fb168340c58
         path: .release-inputs/aclarai-obsidian
         persist-credentials: false
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       with:
         repository: robbiemu/aclarai-editor
-        ref: 74f47c59cb8ffe3c8d81905775ae11295502a650
+        ref: ae2e2363e8587fdcd3cc995857fbc6dc2199fce5
         path: .release-inputs/aclarai-editor
         persist-credentials: false
     - name: Rebuild the pinned dependencies and stage the legacy subset

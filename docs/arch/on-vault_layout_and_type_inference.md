@@ -1,5 +1,7 @@
 # 💡 Vault Layout and Document Type Inference
 
+> **Legacy service archive.** This page describes the earlier service stack or its design. For the installed client, see the [chat guide](../chat-exports.md) and [current architecture](../architecture.md).
+
 Early aclarai design inferred document types (Tier 1, 2, 3) by folder path. While convenient for structured vaults, this breaks down when:
 
 - Users flatten their vault (common Obsidian practice)

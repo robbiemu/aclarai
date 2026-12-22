@@ -1,5 +1,32 @@
 # aclarai changelog
 
+## 0.5.0 · Maintain a Hindsight collection in Obsidian
+
+- Preview and approve a separate `Aclarai Updates/` folder. Run one check or follow changes in the foreground. Reuse verified source groups and rebuild the linked summaries, subjects, topics and concepts.
+- Keep earlier deliveries intact. Reuse exact, validated model readings from a bound campaign when selected. Generate new or revised groups locally.
+- Add screened change tracking, private drafts and a separately approved view for historical campaigns. Preserve the earlier handoff's evidence keys and receipts.
+- Keep chat exports as the default. The host, Obsidian, Hindsight reader and administrator extension use 0.5.0. Reasoning and editor stay at 0.4.1. Contracts, import, Neo4j and Claimify stay at 0.4.0. All use contract API 1.
+
+## 0.4.1 · Restored higher-tier documentation
+
+- Import and review now include summary, concept and subject pages with citations to turns. Rebuild an intact 0.4.0 preview with `review` before publishing.
+- Add `aclarai.synthesis.prepare_draft` and `publish --draft` for an optional reviewed writing pass.
+- Connect reader summaries through shared concept and subject pages. Preserve existing scratch references, original delivery receipts and one-time approval.
+
+## 0.4.0 · Chat exports to a maintained vault
+
+- Initialize a local chat workspace and import ChatGPT-style text exports, simple message JSON or attributed transcripts. Preview unsupported records and explicitly accept revisions.
+- Publish linked transcripts, digests and shared topics to an owned Markdown folder. Refresh only intact output, preserve prior sets privately and resume interrupted publication.
+- Move Hindsight to `aclarai[hindsight]`. New bank workspaces require `init --backend hindsight`. Keep prior profiles with the matching extra installed. Neo4j and Claimify remain optional.
+- Coordinate ten distributions at 0.4.0 with API 1. Keep the reader's full-inventory reconciliation, citation checks, grouped edit review and one-time delivery. The separate incremental experiment is excluded.
+
+## 0.3.0 · Reviewed delivery and metered synthesis
+
+- Preview, deliver and withdraw a single generated folder without editing existing notes. A fresh Hindsight inventory, intact local pages and exact approval are required.
+- Add a counts-only estimate and project key references. Bind approved prompts, reasoning settings, usage, provider receipts and validated drafts to a private campaign. Unknown attempts retain the full reservation.
+- Use the updated model and pricing in the matching spending guide. Reconcile older ledgers before starting fresh. Prior approval digests cannot be reused.
+- Pin aclarai-obsidian 0.3.0, reasoning and editor 0.2.1. Keep the other packages on 0.2.0 and contracts API 1. Recompute excerpts using the new processing revision on the next authorized reconciliation.
+
 ## 0.2.0 · Coordinated beta
 
 - One client command installs the Hindsight reader, reasoning, editor and reviewed scratch publisher. Choose the Neo4j, extraction or full client extras as needed.

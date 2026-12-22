@@ -1,65 +1,65 @@
 {
   "aclarai-claimify": {
-    "commit": "c5b3871e667afac4a547dcb9a69cf72edac37cb7",
+    "commit": "20f34af85aa8658344bd20d535dfa83c43c613f4",
     "repo": "aclarai_claimify",
-    "sdist_sha256": "64a5109507178a6c807b3c4853c132c7e815104d10f35014cb037eea06773ea9",
-    "version": "0.2.0",
-    "wheel_sha256": "8fb753351455ef362b19fc93eabf7b69b040b5148f7ab52e7e491ae2c0d05219"
+    "sdist_sha256": "48045e31f03c2b43ec56e8578b509346c53ab44b8e9fa67e54dec68795c3655c",
+    "version": "0.4.0",
+    "wheel_sha256": "0e0e1d9f0f183b5988ea128d0b6613974c62c98782bc7ad2bffef57f797e413f"
   },
   "aclarai-contracts": {
-    "commit": "e477c9e232e30499460f80d9aa61bd8ac0b008fc",
+    "commit": "ab1c707ee556f7b1d84ddfd8b98bef4af7a29806",
     "repo": "aclarai-contracts",
-    "sdist_sha256": "3571e09335137c1f0849b6fe74bc891ffed8065ab32d2286e4bd7eecc9e78742",
-    "version": "0.2.0",
-    "wheel_sha256": "642baa3e34161eb7dbf45bbc0c2276489a9caf3c91dcc3f348a283662d941468"
+    "sdist_sha256": "b5fcc967af34737f7e17ba1a799c7faa400b1501347b1949c386b7e4241a343d",
+    "version": "0.4.0",
+    "wheel_sha256": "3fcaa60146cddf48887141b707816866335c63afe0547d194a604fcf57ca9443"
   },
   "aclarai-editor": {
-    "commit": "74f47c59cb8ffe3c8d81905775ae11295502a650",
+    "commit": "ae2e2363e8587fdcd3cc995857fbc6dc2199fce5",
     "repo": "aclarai-editor",
-    "sdist_sha256": "502fac9fa79ae0072a0073114beb82f586827fe318d4d3907cf6e346961239f4",
-    "version": "0.2.0",
-    "wheel_sha256": "f12fdf1cff86b630d7ba4b509dd5fc88659642fbd35c4cc330e5f574983b4acb"
+    "sdist_sha256": "5806db2fb6243b4bead194a11279baa753d8b0416630516a046e65cab7d1ff3c",
+    "version": "0.4.1",
+    "wheel_sha256": "a2ff2106d1e695ed5b4def01890a7114ce68aceadb81142d5108ff31bf7ffa8e"
   },
   "aclarai-hindsight": {
-    "commit": "ac2294baa182e19ca25dccf8a445858c63e60b5e",
+    "commit": "4d6498bb4cced2b5a4189365f09361f972c16cfc",
     "repo": "aclarai-hindsight",
-    "sdist_sha256": "bfc6fb459a14edff20b08466d8e89de55f985aa2719b9c0962a45d0430cda002",
-    "version": "0.2.0",
-    "wheel_sha256": "f847f1a04d9b5bf0c6efe1f7b6b22e61be4679bded8a51ba52dbdc98c2fa13f0"
+    "sdist_sha256": "dfef244d8542e19b9e151310e494922de2825f9d5816f618cff78336d02d7733",
+    "version": "0.5.0",
+    "wheel_sha256": "696e8045d350320ae8691608fa66bba192ae7ea7b08692edef9447b410567b4f"
   },
   "aclarai-hindsight-server": {
-    "commit": "ac2294baa182e19ca25dccf8a445858c63e60b5e",
+    "commit": "4d6498bb4cced2b5a4189365f09361f972c16cfc",
     "repo": "aclarai-hindsight",
-    "sdist_sha256": "93ef239b83881462962f2732bb0e38ecec4b6a336a3991767ed2f6b677a432ea",
-    "version": "0.2.0",
-    "wheel_sha256": "82b1795ec498f6d3bffb385256c56b1a373e7d1715b1cf25f40de85c932d1d4f"
+    "sdist_sha256": "4118ce726aa361518e0568ca2818fb2e9c68d35533786931d645b27348587048",
+    "version": "0.5.0",
+    "wheel_sha256": "5231aa0c4ee23c168e88e66c5386cc7be777d5bd5f67cf1289a889d2d92ad2a7"
   },
   "aclarai-import": {
-    "commit": "2921bd3585c9bbbd5fa51d69802ecd1fac7f945e",
+    "commit": "5db3c6ccc46f7b76741452af68f7bcec670cab23",
     "repo": "aclarai-import",
-    "sdist_sha256": "69c04b303c0f54c5e8d26ca32c516742da1be9e945129f4e673f3589c27de0d9",
-    "version": "0.2.0",
-    "wheel_sha256": "648a52232e9a4bce9389a15f74a6d868e9d6f2c5f32c45ebce6245d1cdac2909"
+    "sdist_sha256": "bbf67ccecbb1f6d3e478b7aaf5cf2d8fa6914822753d82f0a4011efc39262a08",
+    "version": "0.4.0",
+    "wheel_sha256": "6925dc79af2b66a5ec4c1c0e2f21a3e4810c1d2beaff6dbe3a662d5e8d26e697"
   },
   "aclarai-neo4j": {
-    "commit": "45ea79905363c138e7ee9c9d4eda42359d4c14fd",
+    "commit": "e7e4a12c138f665e109d6e14b768e765cae3e3ce",
     "repo": "aclarai-neo4j",
-    "sdist_sha256": "2ecd67de4bb7367c7f020fd64f0295145b9037391fa03688b0b41bdc387cdc03",
-    "version": "0.2.0",
-    "wheel_sha256": "370f0c568ddc201338d856873e2028c69a2f3fbd5a0a8231df2914821e0f0698"
+    "sdist_sha256": "c355d9d5a0b234be34a22ffa9c01c36c14a7766e84afdf5a0e6d35f9c2f37f68",
+    "version": "0.4.0",
+    "wheel_sha256": "0e51a10cadaa4c78214fd6aec022e81f149cb5453ae8f1494a17c7a9ea0e714e"
   },
   "aclarai-obsidian": {
-    "commit": "1c5bc009afc039d4c5d8099c0eaa589f30a785e3",
+    "commit": "ea5b3b3350fa04aa964ec5fe60bd2fb168340c58",
     "repo": "aclarai-obsidian",
-    "sdist_sha256": "8406e16649458cffb1138d2415ca31a2a2e338ee11dc9545db6298033c885327",
-    "version": "0.2.0",
-    "wheel_sha256": "95aafd6b6c3135d80181398d782ca4bca855378b58a7717f445067f1f4480840"
+    "sdist_sha256": "937250554c3cd9227828d5b666dda4565abfec6fb601afed1e180ae58baf998c",
+    "version": "0.5.0",
+    "wheel_sha256": "1db1d4adc7b78ebbaa66ce34ce86667547fca90a269c5c0dc0c4aa31bd983903"
   },
   "aclarai-reasoning": {
-    "commit": "fa53a005e14ef95232685e863d65bacedb5c9e55",
+    "commit": "001ed96161decfcbc21cd49e3b3420b70d7bb24f",
     "repo": "aclarai-reasoning",
-    "sdist_sha256": "b389254006eda13344d46fca293d3fd29cfff9818a2721bf1d0efe9275971f6f",
-    "version": "0.2.0",
-    "wheel_sha256": "b9986ebd5daca7f0f1fe5fb1819bd7cb8c8b3f66dabdd5595154a7143f413fa8"
+    "sdist_sha256": "156c1d0c15bf14cdc561236b5d9f83f6e4c946db72dcf6d7135cd02b31f9400f",
+    "version": "0.4.1",
+    "wheel_sha256": "d9b772799739b00684c3d450d355b6e5bacf74ef3c8c714876265952dbdff691"
   }
 }

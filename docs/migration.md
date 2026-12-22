@@ -1,21 +1,48 @@
 # Upgrade and rollback
 
-Use a fresh virtual environment for each release and a separate environment for each legacy service deployment. Keep the original environment and its verified wheels until rollback is no longer required.
+## Choose the matching 0.5.0 installation
 
-## Before switching
+Use a fresh environment and the [verified kit](../release/OFFLINE.md). The host, Obsidian, Hindsight reader and administrator extension use 0.5.0. Reasoning and editor stay at 0.4.1. Contracts, import, Neo4j and Claimify stay at 0.4.0. All use contract API 1. The two earlier 0.3.0 builds had different uses. Identify your workspace by its profile and files before switching.
 
-1. Identify the workspace and authorized source. The earlier private command package was `aclarai-workspace` 1.x. The public host is `aclarai` 0.2.0. Both own the same Python module and command. An in-place pip operation can leave both installed or an old executable first on PATH. A newer package version number in a private environment does not indicate public compatibility.
+| Earlier use | Kit file | Workspace action |
+| --- | --- | --- |
+| New local chat collection | `default.txt` | Run `aclarai init` in a new directory. Import the original exports. |
+| Explicit Hindsight workspace, including 0.2.0 and 0.3.0 | `hindsight.txt` | Keep the original profile and paths. Skip `init`. |
+| Existing Neo4j reader | `neo4j.txt` | Keep the original database, partition, tags, profile and paths. |
+| Raw graph extraction through the Python API | `extraction.txt` or `full.txt` | Supply the model explicitly. Use `full.txt` if you also require a reader. |
+
+Hindsight moved out of the default installation. An explicit reader profile with a missing extra fails diagnostics. Install the matching profile in a new environment. Never replace it with a chat profile to clear the error. New Hindsight setup scripts must include `init --backend hindsight` before reader options. The `importers` extra is an alias for the default capabilities. `claimify` selects extraction.
+
+## Coming from 0.4.1
+
+Keep the chat workspace and generated folder intact. The same chat pipeline, reader summaries, concepts, topics and subjects remain available. Continue using `review` and `publish` for chats. Installing the new client leaves previously delivered folders unchanged. Activate [maintained Hindsight updates](../components/SYNC.md) separately if wanted.
+
+## Upgrade a 0.4.0 chat collection
+
+Back up the workspace and published folder. Activate the new default environment and run `aclarai status` in the existing workspace. If it reports `upgrade_available`, run `aclarai review`. This checks the original preview and prepares the new one from the saved conversations. An unchanged import also prepares the new view. The old preview stays available. A missing or edited preview needs investigation. Keep it and restore a consistent backup if necessary.
+
+Read the new summary, concept and subject pages at the reported preview path. Run `aclarai publish --vault Vault --dry-run` with your original destination and then repeat without `--dry-run` to refresh the intact generated folder. Until publication, the vault stays as it was.
+
+## Identify your Hindsight workspace
+
+- An ordinary reader profile has `scope` and `connection`. The reviewed delivery build of 0.3.0 belongs here. Follow the upgrade steps below. An existing generated-only profile can preview [a separate maintained collection](../components/SYNC.md#preview-an-ordinary-reader). Keep the original delivery and receipt. For an existing API campaign, read the [exact matching rules](../components/SYNC.md#use-earlier-reviewed-interpretations).
+- A screened development handoff has `campaign`, `manifest` and `policy_sha256`. Use the [screened handoff instructions](../components/SYNC.md#screened-incremental-handoff) instead of ordinary reader commands. Keep the original private profile, hidden locator, full checkpoint, manifest and binding together. Do not initialize again. Check `incremental --status` offline first. After authorization, use `incremental --mode track` and compare the frozen, listed and held counts. Version 0.5.0 keeps the original evidence keys and verifies earlier bundles without overwriting them. Review the new rendering separately.
+- A previous import by itself does not establish a screened campaign. Never invent a cutoff, regenerate missing receipts or use an unrestricted reader to bypass a blocked selection.
+
+## Before switching readers
+
+1. Record the exact environment, installed versions, Git revisions and workspace. Older `aclarai-workspace` 1.x installations and `aclarai` both own the same module and launcher. Keep them in separate environments. The older version number alone cannot identify a compatible build.
 2. Set `OLD` and `NEW` to absolute environment directories and `PROFILE` to the existing physical profile path. Stop the follower with `"$OLD/bin/aclarai" --profile "$PROFILE" stop`. Confirm paused status and wait for every writer, approved edit and external request to settle. Preserve outstanding API reservations even if the outcome is unknown.
 3. Take a cold backup of the profile, the complete scratch directory including hidden markers, all generated and human files, the entire private state directory including progress, stop file, evidence chains, archives, receipts, journals and edit backups. Keep private reader references out of shared artifacts. Record relative paths, file types, permissions and SHA-256 values. Verify the copy. Record any spending ledger and provider accounting independently. Never restore a stale ledger over a more recent dispatch.
 4. Save the versioned release manifest, hashes, old runtime and old wheels. For a server migration, the service owner must separately back up and test restoration of its database and grants. Client installation needs no database migration.
 
 ## Switch clients
 
-Start in a private directory outside any vault. Use the same backend and physical paths as before. Do not initialize over existing state. Here is the default profile example for the coordinated release, once available.
+From the root of the verified, extracted kit, set `NEW` to a fresh absolute environment path outside it and `PROFILE` to the existing physical profile path. The following commands use the Hindsight option. For Neo4j choose `requirements/neo4j.txt` instead and omit the history check.
 
 ```sh
-python3.12 -m venv "$NEW"
-"$NEW/bin/python" -m pip install 'aclarai==0.2.0'
+python3 -m venv "$NEW"
+"$NEW/bin/python" -m pip install --no-index --find-links ./wheels --only-binary=:all: --require-hashes -r requirements/hindsight.txt
 "$NEW/bin/python" -m pip check
 "$NEW/bin/aclarai" --version
 "$NEW/bin/aclarai" --profile "$PROFILE" doctor --offline
@@ -23,11 +50,24 @@ python3.12 -m venv "$NEW"
 "$NEW/bin/aclarai" --profile "$PROFILE" review
 ```
 
-For graph access install `aclarai[neo4j]==0.2.0`. For the disconnected path, substitute the appropriate [offline install](../release/OFFLINE.md) in the new environment. A successful offline check leaves the connection untested. Ordinary status reads the checkpoint. The optional history check traverses the linked evidence revisions without a provider call. A missing history object must be restored from the verified backup. Check the number of verified sources against the original workspace. A zero count can also mean a new workspace or no history capability.
+A successful offline reader check leaves the connection untested. Ordinary status reads the checkpoint. The history check traverses the linked evidence revisions locally. Restore missing history from backup. A zero count can mean a new workspace or no recorded history.
+
+From 0.2.0, inspect recomputed excerpts before approving publication. Preserve and reconcile earlier spending ledgers against independent provider records. Older approvals cannot authorize a new campaign. Keep the complete record of unsettled attempts. For new Hindsight delivery create a separate workspace with `--no-incorporation`. Keep earlier publication receipts and generated folders intact.
 
 With permission to read the same source, run `doctor` and `preview` using the same absolute launcher and profile. Compare scope, holds, pending decisions, sample histories and generated files. For a bounded restart use `resume --batch 1 --cycles 1`. Inspect the result and continue with `resume` only when it is correct. Repeating a settled inventory should process zero units.
 
-The tested previous family used private workspace, contracts and Hindsight 1.1.0, reasoning 1.0.1, editor and Obsidian 1.0.0. Older clients, unrelated schemas or a different provider need an explicit migration plan. A new scan of the current bank cannot reconstruct previously deleted facts or approvals. A relocated workspace fails its binding check. Review changes in `lineage` and confirm the exact occurrence before recording `same`. Identical text is insufficient.
+Legacy 1.x clients, unrelated schemas and changes of provider need an explicit migration plan. Compatibility for the earlier screened handoff is limited to its documented schema and intact pinned receipts. A new scan of the current bank cannot reconstruct previously deleted facts or approvals. A relocated workspace fails its binding check. Review changes in `lineage` and confirm the exact occurrence before recording `same`. Identical text is insufficient.
+
+### Find the combined reader collection
+
+After a complete, settled pass with evidence, check `library` in `aclarai status`. A hold can leave the prior view in place.
+
+- For `Aclarai Generated`, open that folder under scratch. Workspaces created with 0.4.1 or later use this layout and keep individual checkpoints in private state.
+- For `previews/<digest>`, open the path under private state, usually `.aclarai/state/previews/<digest>/`. Earlier checkpoints can have incoming links from reviewed edits. The upgrade keeps those individual references in scratch.
+
+Some 0.3.0 Neo4j references carry the older `hindsight-generated` marker. Keep those files intact. The reader recognizes the exact old format, checks the saved fingerprint and uses the current marker in the combined preview.
+
+An existing delivery stays unchanged. Retain the original workspace and receipt even after withdrawal. Each workspace can approve one fixed delivery. For another fixed set of files use a new Hindsight workspace set up with `--no-incorporation`. Plan and inspect the combined collection again. Choose a folder that does **not yet exist** inside an existing Obsidian vault. Even an empty existing folder blocks [delivery](../components/README.md#delivery-to-an-existing-vault).
 
 ## Special cases
 
@@ -36,10 +76,12 @@ The tested previous family used private workspace, contracts and Hindsight 1.1.0
 - **Existing service callers.** The original import paths forward to staged component wheels. [Stage those wheels](../release/README.md) before frozen service installation. Keep legacy graph jobs, watchers and write-capable clients off during testing. Entry point discovery and model fallbacks require opt-in. Legacy Tier 1 writes require a stable symlink-free destination supporting hard links, a single writer and a review of partial batches before retrying.
 - **Different authorities.** A workspace cannot be rebound to another partition or bank. Start a new private workspace and audit migration of provenance, supported relationships and access policy. Never synchronize the two backends automatically.
 
-## Reverse the switch
+## Roll back a reader
 
-1. Stop the new process. Save its complete tree and account for later edits, provider changes and spend. If an individual paragraph group must be reversed, use the applying version's `rollback APPROVAL_DIGEST`. Explicitly reconcile any conflicts or renamed targets. That command reverses an edit, not an installation.
+1. Stop the new process. If updates were enabled, [revoke them](../components/SYNC.md#check-status-or-turn-off-updates) with the new client. Preserve the hidden locator files and any edited folder separately. Save its complete tree and account for later edits, provider changes and spend. If an individual paragraph group must be reversed, use the applying version's `rollback APPROVAL_DIGEST`. Explicitly reconcile any conflicts or renamed targets. That command reverses only the edit.
 2. Set the candidate tree aside intact. Restore the complete old backup into **empty original locations** and verify all hashes, modes and paths before invoking the old environment. Reconcile later human contributions and external outcomes before any resumption. Keep an uncertain paid campaign stopped.
 3. Check the old client's status, review, holds, a sample `lineage` and generated files. Verify a small authorized reconciliation before normal polling. If any file, history or binding is missing, stop and recover from backup. Avoid overlays, old clients on newer state and automatic deletion of last-good files.
+
+A restored copy can preserve readable pages without restoring authority to modify them. Delivery and chat receipts bind directory and file identities, including device and inode information. Copies can fail even at the same path. A spending ledger also binds its file identity. Retain the original trees, environment and receipts whenever possible. Reconcile any differences manually, use a new destination for publication and verify spending with the provider before any further dispatch.
 
 A package withdrawal cannot undo installations or provider writes. Follow the [release incident procedure](../release/README.md) for public artifacts.

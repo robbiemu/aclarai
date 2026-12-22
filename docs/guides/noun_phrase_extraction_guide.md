@@ -1,5 +1,7 @@
 # Noun Phrase Extraction Configuration Guide
 
+> **Legacy service archive.** This page describes the earlier service stack or its design. For the installed client, see the [chat guide](../chat-exports.md) and [current architecture](../architecture.md).
+
 This guide explains how to configure the Noun Phrase Extraction system in aclarai and manage embedding model changes effectively.
 
 ## Overview

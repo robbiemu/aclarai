@@ -1,5 +1,7 @@
 # Review & Automation Status Panel
 
+> **Legacy service archive.** This page describes the earlier service stack or its design. For the installed client, see the [chat guide](../chat-exports.md) and [current architecture](../architecture.md).
+
 This document describes the Aclarai Review & Automation Status Panel, a component designed for monitoring system activities and managing automation states.
 
 ## Overview
@@ -115,6 +117,6 @@ Based on `docs/arch/design_review_panel.md`:
 
 ## Related Documentation
 
-*   [Review & Automation Status Panel Design](../arch/design_review_panel.md) - Detailed design specification.
+*   [UI overview](../components/ui_system.md)
 *   [Automation Pause Controller](../../shared/aclarai_shared/automation/pause_controller.py) - Code for pause/resume logic.
 *   [UI System](./ui_system.md) - Overview of the UI system.

@@ -18,12 +18,16 @@ def policy(ceiling="1.00"):
         metadata={"private": "sentinel"},
     )
     return budget.prepare(
-        Inventory(scope, (item,)), dict(budget.SAMPLE, ceiling_usd=ceiling)
+        Inventory(scope, (item,)),
+        dict(budget.SAMPLE, ceiling_usd=ceiling),
+        simulation=True,
     )
 
 
 def response():
     return 200, {
+        "model": "gpt-6.1-terra",
+        "service_tier": "default",
         "status": "completed",
         "usage": {"input_tokens": 203, "output_tokens": 64, "total_tokens": 267},
         "output": [
@@ -137,8 +141,9 @@ def test_wire_body_uses_only_vetted_fields(tmp_path, monkeypatch):
 
         def request(self, method, path, body, headers):
             assert (method, path) == ("POST", "/v1/responses")
-            assert headers["Authorization"] == "Bearer synthetic"
+            assert headers["Authorization"] == "Bearer sk-proj-" + "synthetic" * 3
             data = json.loads(body)
+            assert data == {**budget.request_settings(), "input": "test"}
             assert data["store"] is False and "tools" not in data
             assert data["input"] == "test"
 
@@ -155,7 +160,7 @@ def test_wire_body_uses_only_vetted_fields(tmp_path, monkeypatch):
 
     monkeypatch.setattr(budget.http.client, "HTTPSConnection", Local)
     path = tmp_path / "ref"
-    path.write_text("synthetic")
+    path.write_text("sk-proj-" + "synthetic" * 3)
     path.chmod(0o600)
     assert budget._request("test", path) == response()
 
@@ -184,7 +189,7 @@ def test_bulk_requires_canary_and_resume_keeps_one_shared_ceiling(
     profile = Profile(scope, tmp_path / "scratch", tmp_path / "state", {})
     plan = tmp_path / "estimate.json"
     plan.write_text(json.dumps(budget.SAMPLE))
-    manifest = budget.estimate(profile, reader, plan)
+    manifest = budget.estimate(profile, reader, plan, simulation=True)
     assert manifest["eligible_calls"] == 2 and len(manifest["canary"]) == 1
     calls = []
 

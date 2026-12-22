@@ -4,14 +4,14 @@ build-backend = "hatchling.build"
 
 [project]
 name = "aclarai"
-version = "0.2.0"
-description = "Local Hindsight and Neo4j evidence workspaces with reviewed Markdown edits."
+version = "0.5.0"
+description = "Turn exported AI chats into a linked Markdown vault, with optional Hindsight and Neo4j readers."
 readme = "README.md"
 requires-python = ">=3.11"
 license = "LGPL-3.0-only"
 license-files = ["LICENSE", "COPYING", "NOTICE"]
 authors = [{name = "aclarai contributors"}]
-keywords = ["aclarai", "knowledge-management", "evidence"]
+keywords = ["aclarai", "chat-export", "markdown", "obsidian", "knowledge-management"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Programming Language :: Python :: 3 :: Only",
@@ -19,7 +19,13 @@ classifiers = [
     "Operating System :: MacOS",
     "Topic :: Text Processing",
 ]
-dependencies = ["aclarai-contracts==0.2.0", "aclarai-reasoning==0.2.0", "aclarai-editor==0.2.0", "aclarai-obsidian==0.2.0", "aclarai-hindsight==0.2.0"]
+dependencies = [
+    "aclarai-contracts==0.4.0",
+    "aclarai-import==0.4.0",
+    "aclarai-reasoning==0.4.1",
+    "aclarai-editor==0.4.1",
+    "aclarai-obsidian==0.5.0",
+]
 
 [project.urls]
 Homepage = "https://github.com/robbiemu/aclarai"
@@ -28,12 +34,13 @@ Issues = "https://github.com/robbiemu/aclarai/issues"
 Changelog = "https://github.com/robbiemu/aclarai/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
-neo4j = ["aclarai-neo4j==0.2.0"]
-extraction = ["aclarai-import==0.2.0", "aclarai-claimify[contracts]==0.2.0"]
-full = ["aclarai-neo4j==0.2.0", "aclarai-import==0.2.0", "aclarai-claimify[contracts]==0.2.0"]
-hindsight = ["aclarai-hindsight==0.2.0"]
-importers = ["aclarai-import==0.2.0"]
-claimify = ["aclarai-claimify[contracts]==0.2.0"]
+hindsight = ["aclarai-hindsight==0.5.0"]
+neo4j = ["aclarai-neo4j==0.4.0"]
+extraction = ["aclarai-claimify[contracts]==0.4.0"]
+full = ["aclarai-hindsight==0.5.0", "aclarai-neo4j==0.4.0", "aclarai-claimify[contracts]==0.4.0"]
+# Backward-compatible aliases for existing install scripts.
+importers = ["aclarai-import==0.4.0"]
+claimify = ["aclarai-claimify[contracts]==0.4.0"]
 test = ["pytest>=8"]
 
 [project.scripts]
@@ -43,7 +50,7 @@ aclarai = "aclarai.cli:main"
 packages = ["src/aclarai"]
 
 [tool.hatch.build.targets.sdist]
-include = ["/src/aclarai", "/tests", "/SPENDING.md", "/estimate.example.json", "/README.md", "/CHANGELOG.md", "/LICENSE", "/COPYING", "/NOTICE", "/pyproject.toml"]
+include = ["/src/aclarai", "/tests", "/SPENDING.md", "/SYNC.md", "/estimate.example.json", "/README.md", "/CHANGELOG.md", "/LICENSE", "/COPYING", "/NOTICE", "/pyproject.toml"]
 exclude = ["**/__pycache__", "*.pyc", "**/.DS_Store"]
 
 [tool.pytest.ini_options]

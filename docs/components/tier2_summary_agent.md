@@ -1,5 +1,7 @@
 # Tier 2 Summary Agent
 
+> **Legacy service archive.** This page describes the earlier service stack or its design. For the installed client, see the [chat guide](../chat-exports.md) and [current architecture](../architecture.md).
+
 The Tier 2 Summary Agent is responsible for generating concise, readable summaries from groups of related claims and sentences. These summaries are written as Markdown files in the vault and serve as a bridge between high-level concepts and the raw conversational data in Tier 1.
 
 ## Overview

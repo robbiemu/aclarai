@@ -7,25 +7,32 @@ import json
 import math
 import os
 import re
-import sqlite3
-import time
+import stat
+from collections.abc import Callable
+from contextlib import closing
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import NotRequired, TypedDict, cast
+from typing import Any, NotRequired, TypedDict, cast
 
 from aclarai_contracts import Evidence, Inventory, Ref, Scope, to_dict
 from aclarai_obsidian import canonical
 
-from .profile import Profile, component, private_directory
+from .api_policy import (
+    INPUT,
+    MAX_OUTPUT,
+    MODEL,
+    OUTPUT,
+    input_bound,
+    request_settings,
+    reserve_cost,
+)
+from .profile import Profile, component, intact
+from .spending import Ledger, bind
 from .workflow import Held, fingerprint, revision, scan, token, work
 
-# Integer nanodollars per token. Reconfirm the chosen rates before any approval.
-MODEL = "gpt-5-mini"
-INPUT = 250
-OUTPUT = 2000
-MAX_OUTPUT = 1024
 FIELDS = ["text", "conditions"]
 SCREEN = re.compile(
-    r"(?i)https?://|\b\S+@\S+\.\S+|\[\[|<!--|(?:password|secret|api[_ -]?key|bearer|token)\s*[:= ]|sk-[a-z0-9_-]{10,}|hindsight-generated|(?:/Users/|/home/)"
+    r"(?i)https?://|\b\S+@\S+\.\S+|\[\[|<!--|(?:password|secret|api[_ -]?key|bearer|token)\s*[:= ]|sk-[a-z0-9_-]{10,}|(?:hindsight|aclarai)-generated|(?:/Users/|/home/)"
 )
 SAMPLE = {
     "model": MODEL,
@@ -42,8 +49,15 @@ class _Manifest(TypedDict):
     fields: list[str]
     exclusions: dict[str, int]
     model: str
+    request_settings: dict[str, object]
+    transport: str
+    canary_reserved_usd: str
+    fits_ceiling: bool
     eligible_calls: int
     requests: list[str]
+    prompt_hashes: dict[str, str]
+    input_bounds: dict[str, int]
+    inventory_holds: int
     canary: list[str]
     max_concurrency: int
     max_throttle_retries: int
@@ -64,7 +78,12 @@ _Tasks = dict[str, tuple[str, tuple[Evidence, ...], str]]
 
 
 def _policy(plan) -> int:
-    if set(plan) != set(SAMPLE) or plan["model"] != MODEL:
+    if (
+        not isinstance(plan, dict)
+        or set(plan) - {"reasoning_effort"} != set(SAMPLE)
+        or plan["model"] != MODEL
+        or plan.get("reasoning_effort", "none") not in ("none", "low")
+    ):
         raise Held("unrecognized model or policy")
     if not isinstance(plan["required_tag"], str) or not plan["required_tag"].strip():
         raise Held("select one explicit egress eligibility tag")
@@ -73,7 +92,9 @@ def _policy(plan) -> int:
         or not 1 <= plan["max_requests_per_minute"] <= 60
     ):
         raise Held("invalid rate")
-    if not re.fullmatch(r"[0-9]{1,6}\.\d{2}", plan["ceiling_usd"]):
+    if not isinstance(plan["ceiling_usd"], str) or not re.fullmatch(
+        r"[0-9]{1,6}\.[0-9]{2}", plan["ceiling_usd"]
+    ):
         raise Held("use a nonnegative dollar amount with cents")
     return int(plan["ceiling_usd"].replace(".", "")) * 10_000_000
 
@@ -103,8 +124,13 @@ def _keyed_prompt(records: tuple[Evidence, ...]) -> str | None:
     return None
 
 
-def prepare(inv: Inventory, plan) -> tuple[_Manifest, _Tasks]:
+def prepare(
+    inv: Inventory, plan, *, simulation: bool = False
+) -> tuple[_Manifest, _Tasks]:
     limit = _policy(plan)
+    if type(simulation) is not bool:
+        raise Held("invalid transport")
+    options = request_settings(plan.get("reasoning_effort", "none"))
     if inv.scope.provider != "hindsight" or not inv.complete:
         raise Held("requires verified Hindsight evidence")
     tasks: _Tasks = {}
@@ -122,7 +148,7 @@ def prepare(inv: Inventory, plan) -> tuple[_Manifest, _Tasks]:
         if not all(
             e.valid
             and e.kind == "fact"
-            and "hindsight-generated" not in e.tags
+            and not {"hindsight-generated", "aclarai-generated"}.intersection(e.tags)
             and e.ref.scope == inv.scope
             and plan["required_tag"] in e.tags
             for e in records
@@ -136,11 +162,12 @@ def prepare(inv: Inventory, plan) -> tuple[_Manifest, _Tasks]:
         if not prompt:
             exclude("insufficient or oversized input")
             continue
-        job = fingerprint([name, revision(records), prompt, MODEL, MAX_OUTPUT])
+        job = fingerprint([name, revision(records), prompt, options])
         tasks[job] = (name, records, prompt)
     sizes = [len(p.encode()) for _, _, p in tasks.values()]
     likely = sum(math.ceil(n / 3) + 32 for n in sizes)
-    upper = sum(n + 1024 for n in sizes)
+    upper = sum(input_bound(job[-1]) for job in tasks.values())
+    reserved = sum(reserve_cost(job[-1]) for job in tasks.values())
     count = len(sizes)
 
     def usd(n: int) -> str:
@@ -149,15 +176,24 @@ def prepare(inv: Inventory, plan) -> tuple[_Manifest, _Tasks]:
     manifest: _Manifest = {
         "scope": to_dict(inv.scope),
         "snapshot": token(inv),
-        "policy": plan,
-        "fields": FIELDS,
+        "policy": dict(plan),
+        "fields": list(FIELDS),
         "exclusions": excluded,
         "model": MODEL,
+        "request_settings": options,
+        "transport": "simulation" if simulation else "openai",
+        "canary_reserved_usd": usd(reserve_cost(tasks[min(tasks)][-1]) if tasks else 0),
+        "fits_ceiling": reserved <= limit,
         "eligible_calls": count,
         "requests": sorted(tasks),
+        "prompt_hashes": {
+            job: fingerprint(text) for job, (_, _, text) in tasks.items()
+        },
+        "input_bounds": {job: input_bound(text) for job, (_, _, text) in tasks.items()},
+        "inventory_holds": len(inv.holds),
         "canary": sorted(tasks)[:1],
         "max_concurrency": 1,
-        "max_throttle_retries": 2,
+        "max_throttle_retries": 2 if simulation else 0,
         "input_tokens_estimate": likely,
         "output_tokens_estimate": count * 384,
         "input_tokens_reserved": upper,
@@ -165,9 +201,9 @@ def prepare(inv: Inventory, plan) -> tuple[_Manifest, _Tasks]:
         "price_usd_per_million": {"input": INPUT / 1000, "output": OUTPUT / 1000},
         "estimated_usd_range": [
             usd(likely * INPUT + count * 384 * OUTPUT),
-            usd(upper * INPUT + count * MAX_OUTPUT * OUTPUT),
+            usd(reserved),
         ],
-        "ceiling_usd": usd(limit),
+        "ceiling_usd": plan["ceiling_usd"],
         "authorized_usd": "0.00",
         "human_screening_required": True,
     }
@@ -175,201 +211,184 @@ def prepare(inv: Inventory, plan) -> tuple[_Manifest, _Tasks]:
     return manifest, tasks
 
 
-def estimate(profile: Profile, reader, plan: Path) -> _Manifest:
-    manifest, _ = prepare(scan(reader, profile.scope), json.loads(plan.read_bytes()))
+def summary(profile: Profile, reader, plan: Path) -> dict[str, object]:
+    """Count a selected scope. No campaign state, secret lookup or remote inference."""
+    policy = _strict_json(plan.read_bytes())
+    _policy(policy)
+    inventory = scan(reader, profile.scope)
+    if token(scan(reader, profile.scope)) != token(inventory):
+        raise Held("inventory changed during estimate")
+    manifest, _ = prepare(inventory, policy)
+    # Allowlist. Never log the policy tag, bank, private identifiers, hashes,
+    # transport details, excerpts, source-derived headings or exclusion samples.
+    return {
+        "facts": sum(e.kind == "fact" for e in inventory.evidence),
+        "observations": sum(e.kind == "observation" for e in inventory.evidence),
+        "stock_pages": len(inventory.pages),
+        "source_groups": sum(name.startswith("source/") for name, _ in work(inventory)),
+        "held_records": len(inventory.holds),
+        "model": MODEL,
+        "eligible_calls": manifest["eligible_calls"],
+        "exclusions": manifest["exclusions"],
+        "input_tokens_estimate": manifest["input_tokens_estimate"],
+        "output_tokens_estimate": manifest["output_tokens_estimate"],
+        "input_tokens_reserved": manifest["input_tokens_reserved"],
+        "output_tokens_reserved": manifest["output_tokens_reserved"],
+        "canary_reserved_usd": manifest["canary_reserved_usd"],
+        "estimated_usd_range": manifest["estimated_usd_range"],
+        "fits_ceiling": manifest["fits_ceiling"],
+        "ceiling_usd": manifest["ceiling_usd"],
+        "authorized_usd": "0.00",
+    }
+
+
+def estimate(
+    profile: Profile, reader, plan: Path, *, simulation: bool = False
+) -> _Manifest:
+    """Never opens an API credential. Require two matching authorized inventories."""
+    policy = _strict_json(plan.read_bytes())
+    _policy(policy)
+    inventory = scan(reader, profile.scope)
+    if token(scan(reader, profile.scope)) != token(inventory):
+        raise Held("inventory changed during estimate")
+    manifest, _ = prepare(inventory, policy, simulation=simulation)
     return bind(profile, manifest, initialize=True)
 
 
-def bind(profile: Profile, manifest: _Manifest, *, initialize=False) -> _Manifest:
-    state = profile.state
-    if initialize:
-        state.mkdir(mode=0o700, parents=True, exist_ok=True)
-    path = state / "spending.sqlite"
+@dataclass(frozen=True)
+class ProjectKey:
+    """Trusted runtime reference. The loader takes no arguments and returns no metadata."""
+
+    alias: str
+    load: Callable[[], str] = field(repr=False)
+
+    def binding(self) -> str:
+        if (
+            not isinstance(self.alias, str)
+            or not re.fullmatch(r"[a-zA-Z0-9_.-]{1,128}", self.alias)
+            or self.alias.startswith("sk-")
+            or not callable(self.load)
+        ):
+            raise Held("invalid project key reference")
+        return fingerprint(["project-key", self.alias])
+
+
+def _reference(profile: Profile, key_file: Path | ProjectKey) -> None:
+    """The provider's own reader file must never be used as a payment credential."""
+    if isinstance(key_file, ProjectKey):
+        key_file.binding()
+        return
+    profile.external(key_file)
+    for setting in ("token_file", "password_file"):
+        if name := profile.connection.get(setting):
+            source = Path(name)
+            if key_file == source or (
+                source.exists() and key_file.exists() and source.samefile(key_file)
+            ):
+                raise Held("use a separate OpenAI project credential")
+
+
+def _key_id(path: Path, info: os.stat_result) -> str:
     if (
-        not private_directory(state)
-        or path.is_symlink()
-        or (path.exists() and (not path.is_file() or path.stat().st_nlink != 1))
-        or not initialize
-        and not path.exists()
-    ):
-        raise Held("missing or unsafe campaign ledger")
-    db = sqlite3.connect(path)
-    try:
-        if initialize:
-            with db:
-                db.execute(
-                    "CREATE TABLE IF NOT EXISTS identity(id INTEGER PRIMARY KEY CHECK (id=1), nonce TEXT)"
-                )
-                db.execute(
-                    "INSERT OR IGNORE INTO identity VALUES(1,hex(randomblob(24)))"
-                )
-        row = db.execute("SELECT nonce FROM identity WHERE id=1").fetchone()
-        if not row:
-            raise Held("missing campaign identity")
-        manifest["campaign"] = fingerprint([str(path), row[0]])
-        manifest.pop("digest")
-        manifest["digest"] = fingerprint(manifest)
-        return manifest
-    except sqlite3.Error:
-        raise Held("invalid campaign ledger") from None
-    finally:
-        db.close()
-
-
-def _request(prompt: str, key_file: Path) -> tuple[int, object]:
-    """Single attempt. No redirects, proxy environment, retries or tools."""
-
-    info = key_file.lstat()
-    if (
-        not key_file.is_absolute()
-        or not key_file.is_file()
-        or key_file.is_symlink()
-        or info.st_mode & 0o077
+        not stat.S_ISREG(info.st_mode)
         or info.st_uid != os.getuid()
+        or info.st_nlink != 1
+        or info.st_mode & 0o077
+        or not 0 < info.st_size <= 8192
     ):
         raise Held("unsafe secret reference")
+    return fingerprint(
+        [
+            str(path),
+            info.st_dev,
+            info.st_ino,
+            info.st_mtime_ns,
+            info.st_ctime_ns,
+            info.st_size,
+        ]
+    )
+
+
+def _reference_id(key_file: Path | ProjectKey) -> str:
+    if isinstance(key_file, ProjectKey):
+        return key_file.binding()
+    return _key_id(key_file, key_file.lstat())
+
+
+def _read_key(key_file: Path | ProjectKey, reference: str | None = None) -> str:
+    if isinstance(key_file, ProjectKey):
+        if reference != key_file.binding():
+            raise Held("changed project key reference")
+        try:
+            secret = key_file.load()
+        except Exception:
+            raise Held("project key unavailable") from None
+        if not isinstance(secret, str) or not re.fullmatch(
+            r"sk-(?!admin-)[a-zA-Z0-9._-]{20,500}", secret
+        ):
+            raise Held("expected a project key")
+        return secret
+    if not key_file.is_absolute() or key_file.resolve() != key_file:
+        raise Held("unsafe secret reference")
+    try:
+        with os.fdopen(
+            os.open(key_file, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb"
+        ) as stream:
+            info = os.fstat(stream.fileno())
+            opened = _key_id(key_file, info)
+            if reference is not None and reference != opened:
+                raise Held("provider reference changed")
+            key = stream.read(8193)
+            if opened != _key_id(key_file, os.fstat(stream.fileno())):
+                raise Held("provider reference changed")
+        if len(key) != info.st_size or not re.fullmatch(
+            rb"sk-proj-[a-zA-Z0-9_-]{20,}(?:\r?\n)?", key
+        ):
+            raise Held("invalid credential format")
+        return key.decode("ascii").rstrip()
+    except OSError:
+        raise Held("credential unavailable") from None
+
+
+def _strict_json(message: str | bytes) -> Any:
+    def unique(pairs) -> dict:
+        obj = dict(pairs)
+        if len(pairs) != len(obj):
+            raise Held("ambiguous provider response")
+        return obj
+
+    def reject(_value):
+        raise Held("nonfinite value in provider response")
+
+    return json.loads(message, object_pairs_hook=unique, parse_constant=reject)
+
+
+def _request(
+    prompt: str,
+    key_file: Path | ProjectKey,
+    reference: str | None = None,
+    effort: str = "none",
+) -> tuple[int, object]:
+    """Single attempt. No redirects, environment proxy, implicit cache writes or tools."""
+    input_bound(prompt)
+    body = canonical(dict(request_settings(effort), input=prompt)).encode()
+    key = _read_key(key_file, reference)
     conn = http.client.HTTPSConnection("api.openai.com", timeout=60)
     try:
-        body = {
-            "model": MODEL,
-            "input": prompt,
-            "store": False,
-            "max_output_tokens": MAX_OUTPUT,
-            "reasoning": {"effort": "minimal"},
-            "text": {"format": {"type": "json_object"}},
-        }
         conn.request(
             "POST",
             "/v1/responses",
-            canonical(body).encode(),
-            {
-                "Content-Type": "application/json",
-                "Authorization": "Bearer " + key_file.read_text().strip(),
-            },
+            body,
+            {"Content-Type": "application/json", "Authorization": "Bearer " + key},
         )
         response = conn.getresponse()
-        return response.status, json.loads(response.read(1_000_000))
+        raw = response.read(1_000_001)
+        if len(raw) > 1_000_000:
+            raise Held("oversized provider response")
+
+        return response.status, _strict_json(raw)
     finally:
         conn.close()
-
-
-class Ledger:
-    """One database per approved campaign. Unsettled dispatches retain their reservation."""
-
-    def __init__(self, path, manifest):
-        self.db = sqlite3.connect(path, isolation_level=None)
-        self.limit = _policy(manifest["policy"])
-        self.period = 60 / manifest["policy"]["max_requests_per_minute"]
-        self.db.executescript("""
-          PRAGMA synchronous=FULL;
-          CREATE TABLE IF NOT EXISTS campaign(singleton INTEGER PRIMARY KEY CHECK(singleton=1), digest TEXT, next REAL);
-          CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY, state TEXT, charge INTEGER, attempts INTEGER,
-             input_tokens INTEGER, output_tokens INTEGER, result TEXT);
-        """)
-        self.db.execute(
-            "INSERT OR IGNORE INTO campaign VALUES(1,?,0)", (manifest["digest"],)
-        )
-        if (
-            self.db.execute("SELECT digest FROM campaign").fetchone()[0]
-            != manifest["digest"]
-        ):
-            raise Held("campaign scope, rates or inputs changed")
-
-    def close(self) -> None:
-        self.db.close()
-
-    def total(self) -> int:
-        total: int = self.db.execute(
-            "SELECT COALESCE(SUM(charge),0) FROM jobs"
-        ).fetchone()[0]
-        return total
-
-    def reserve(self, job: str, prompt: str, now: float) -> tuple[str | None, float]:
-        self.db.execute("BEGIN IMMEDIATE")
-        try:
-            row = self.db.execute(
-                "SELECT state,attempts,result FROM jobs WHERE id=?", (job,)
-            ).fetchone()
-            if row and row[0] == "done":
-                return row[2], 0
-            if self.db.execute(
-                "SELECT 1 FROM jobs WHERE state IN ('unknown','blocked')"
-            ).fetchone():
-                raise Held("reconcile outstanding charge or billing stop before retry")
-            if row and row[1] >= 3:
-                raise Held("throttle retry limit")
-            wait = self.db.execute("SELECT next FROM campaign").fetchone()[0] - now
-            if wait > 0:
-                return None, wait
-            cap = (len(prompt.encode()) + 1024) * INPUT + MAX_OUTPUT * OUTPUT
-            if self.total() + cap > self.limit:
-                raise Held("spending ceiling")
-            self.db.execute(
-                "INSERT OR REPLACE INTO jobs VALUES(?, 'unknown', ?, ?, NULL,NULL,NULL)",
-                (job, cap, 1 if not row else row[1] + 1),
-            )
-            self.db.execute("UPDATE campaign SET next=?", (now + self.period,))
-            return None, 0
-        finally:
-            self.db.commit()
-
-    def invoke(self, job, prompt, send, stop, clock=time.time, sleep=time.sleep) -> str:
-        while True:
-            if stop.exists():
-                raise Held("stopped")
-            cached, wait = self.reserve(job, prompt, clock())
-            if cached is not None:
-                return cached
-            if wait:
-                sleep(min(wait, 1))
-                continue
-            try:
-                status, body = send(prompt)
-                if (
-                    status == 429
-                    and "usage" not in body
-                    and "output" not in body
-                    and body.get("error", {}).get("code") == "rate_limit_exceeded"
-                ):
-                    self.db.execute(
-                        "UPDATE jobs SET charge=0,state='throttled' WHERE id=?", (job,)
-                    )
-                    continue
-                if status != 200:
-                    self.db.execute(
-                        "UPDATE jobs SET state='blocked' WHERE id=?", (job,)
-                    )
-                    raise Held("provider refused request")
-                usage = body["usage"]
-                src, out = usage["input_tokens"], usage["output_tokens"]
-                if (
-                    type(src) is not int
-                    or type(out) is not int
-                    or not 0 < src <= len(prompt.encode()) + 1024
-                    or not 0 < out <= MAX_OUTPUT
-                    or usage.get("total_tokens", src + out) != src + out
-                    or body["status"] != "completed"
-                ):
-                    raise Held("ambiguous usage or incomplete response")
-                (answer,) = [
-                    p["text"]
-                    for m in body["output"]
-                    if m["type"] == "message"
-                    for p in m["content"]
-                    if p["type"] == "output_text"
-                ]
-                if not isinstance(answer, str) or not answer:
-                    raise Held("empty response")
-                self.db.execute(
-                    "UPDATE jobs SET charge=?,state='done',input_tokens=?,output_tokens=?,result=? WHERE id=?",
-                    (src * INPUT + out * OUTPUT, src, out, answer, job),
-                )
-                return answer
-            except Exception:
-                # Errors are deliberately opaque. A timeout can still have been billed.
-                raise Held(
-                    "dispatch held; inspect local ledger before resuming"
-                ) from None
 
 
 def check_draft(result: str) -> None:
@@ -378,7 +397,7 @@ def check_draft(result: str) -> None:
     This conservative screen does not establish factual correctness. A person
     still needs to inspect the actual observation and the suggested experiment.
     """
-    reading = json.loads(result)
+    reading = _strict_json(result)
     sections = [
         reading[key].strip().casefold().rstrip(".")
         for key in ("interpretation", "uncertainty", "test")
@@ -392,83 +411,171 @@ def check_draft(result: str) -> None:
         )
 
 
+def _drafts(records, name: str, result: str) -> bytes:
+    pages = component("reasoning", "synthesize").synthesize(
+        records, group_id=name, model=lambda _: result
+    )
+    check_draft(result)
+    draft: str = canonical(pages)
+    return draft.encode("utf-8")
+
+
+def validated_readings(
+    profile: Profile, inventory: Inventory, policy_path: Path
+) -> dict[str, str]:
+    """Recheck all returned readings against the current campaign and private drafts."""
+    manifest, tasks = prepare(inventory, _strict_json(policy_path.read_bytes()))
+    with closing(Ledger.for_run(profile, manifest)) as ledger:
+        results = ledger.reviewed_results()
+    readings: dict[str, str] = {}
+    for job, (name, records, _) in tasks.items():
+        result = results[job]
+        if not intact(
+            profile.state / (job + ".draft.json"), _drafts(records, name, result)
+        ):
+            raise Held("draft changed, review locally")
+        readings[name] = result
+    return readings
+
+
+def matching_readings(
+    profile: Profile, inventory: Inventory, manifest: _Manifest
+) -> dict[str, str]:
+    """Reuse individual, unchanged jobs from one fully reviewed campaign.
+
+    The *original* manifest must still bind to its ledger. Recomputing the job
+    IDs under that exact policy pins the group, evidence, prompt and settings.
+    A new snapshot can subtract or add groups without transferring an approval.
+    This path has no dispatch, key lookup or budget initialization.
+    """
+    if (
+        manifest.get("scope") != to_dict(profile.scope)
+        or inventory.scope != profile.scope
+        or not manifest.get("campaign")
+        or manifest.get("transport") != "openai"
+        or manifest.get("model") != MODEL
+    ):
+        raise Held("expected the original reviewed campaign for this scope")
+    with closing(Ledger.for_run(profile, manifest.copy())) as ledger:
+        reviewed = ledger.reviewed_results()
+    _, tasks = prepare(inventory, manifest["policy"])
+    readings = {}
+    for job in reviewed.keys() & tasks.keys():
+        name, records, prompt = tasks[job]
+        value = reviewed[job]
+        if manifest["prompt_hashes"][job] != fingerprint(prompt) or not intact(
+            profile.state / (job + ".draft.json"), _drafts(records, name, value)
+        ):
+            raise Held("matching campaign draft changed")
+        readings[name] = value
+    return readings
+
+
 def run_approved(
     profile, reader, plan, approval, key_file, stage, *, transport=None
-) -> dict[str, int]:
+) -> dict[str, int | str]:
     """Explicit future canary or bulk. No publication or private-note input here."""
-    manifest, tasks = prepare(scan(reader, profile.scope), plan)
-    bind(profile, manifest)
+    manifest, tasks = prepare(
+        scan(reader, profile.scope), plan, simulation=transport is not None
+    )
+    if manifest["inventory_holds"]:
+        raise Held("reconcile inventory holds before spending")
     try:
-        profile.external(key_file)
+        _reference(profile, key_file)
     except ValueError:
         raise Held("unsafe secret reference") from None
-    expected = {
-        "manifest": manifest["digest"],
-        "stage": stage,
-        "fields": FIELDS,
-        "scope": manifest["scope"],
-        "model": MODEL,
-        "ceiling_usd": plan["ceiling_usd"],
-        "screened": True,
-    }
-    if stage not in {"canary", "bulk"} or canonical(expected) != canonical(approval):
-        raise Held("separate matching signed-off scope and spending decision required")
     if not tasks:
         raise Held("no eligible material")
-    state = profile.state
 
-    ledger = Ledger(state / "spending.sqlite", manifest)
-    try:
-        jobs = manifest["canary"] if stage == "canary" else manifest["requests"]
-        if (
-            stage == "bulk"
-            and not ledger.db.execute(
-                "SELECT 1 FROM jobs WHERE state='done' AND id=?",
-                (manifest["canary"][0],),
-            ).fetchone()
+    state = profile.state
+    with closing(Ledger.for_run(profile, manifest)) as ledger:
+        expected = {
+            "manifest": manifest["digest"],
+            "stage": stage,
+            "fields": FIELDS,
+            "scope": manifest["scope"],
+            "model": MODEL,
+            "ceiling_usd": plan["ceiling_usd"],
+            "screened": True,
+        }
+        if stage == "bulk" and transport is None:
+            expected["canary_receipt"] = ledger.canary_receipt(manifest["canary"][0])
+        if stage not in {"canary", "bulk"} or canonical(expected) != canonical(
+            approval
         ):
+            raise Held(
+                "separate matching signed-off scope and spending decision required"
+            )
+        jobs = manifest["canary"] if stage == "canary" else manifest["requests"]
+        if stage == "bulk" and not ledger.canary_ready(manifest["canary"][0]):
             raise Held("check completed canary first")
+
+        key_id: str | None = None
 
         def dispatch(text: str) -> tuple[int, object]:
             # Also revalidate after any delay, including explicit throttle retries.
-            if (
-                token(scan(reader, profile.scope)) != manifest["snapshot"]
-                or (state / "STOP").exists()
-            ):
+            if token(scan(reader, profile.scope)) != manifest[
+                "snapshot"
+            ] or os.path.lexists(state / "STOP"):
                 raise Held("scope changed or campaign stopped")
-            profile.external(key_file)
+            _reference(profile, key_file)
+            if key_id is not None and key_id != _reference_id(key_file):
+                raise Held("provider reference changed")
+            ledger.check_path()
+            effort = plan.get("reasoning_effort", "none")
+            if request_settings(effort) != manifest["request_settings"]:
+                raise Held("request policy changed")
             if transport is not None:
                 response: tuple[int, object] = transport(text)
                 return response
-            return _request(text, key_file)
+            return _request(text, key_file, key_id, effort)
 
         for job in jobs:
             name, records, prompt = tasks[job]
             if token(scan(reader, profile.scope)) != manifest["snapshot"]:
                 raise Held("scope changed; reconcile campaign")
+            if os.path.lexists(state / "STOP"):
+                raise Held("campaign stopped")
+            if transport is None and key_id is None and not ledger.canary_ready(job):
+                from aclarai_obsidian import atomic_file
+
+                try:
+                    key_id = _reference_id(key_file)
+                except OSError:
+                    raise Held("credential unavailable") from None
+                # Validate on an opened descriptor before creating a binding
+                # or reserving a flight. Read again immediately before dispatch.
+                _read_key(key_file, key_id)
+                account = state / "spending-reference"
+                if not os.path.lexists(account):
+                    if ledger.total() != 0:
+                        raise Held("missing provider reference binding")
+                    atomic_file(state, account, key_id, None)
+                if not intact(account, key_id.encode()):
+                    raise Held("provider reference changed, reconcile campaign")
             result = ledger.invoke(
                 job,
                 prompt,
                 dispatch,
                 state / "STOP",
             )
-            drafts = component("reasoning", "synthesize").synthesize(
-                records, group_id=name, model=lambda _, reading=result: reading
-            )
-            check_draft(result)
-            # Local candidates only. The reviewed workflow must confirm currentness before use.
+            encoded = _drafts(records, name, result)
+            # Local candidates only. Verify again before reviewed delivery.
             from aclarai_obsidian import atomic_file
 
             target = state / (job + ".draft.json")
-            atomic_file(
-                state,
-                target,
-                canonical(drafts),
-                target.read_text() if target.exists() else None,
-            )
-        return {"completed": len(jobs), "accounted_nanodollars": ledger.total()}
-    finally:
-        ledger.close()
+            if not os.path.lexists(target) and not ledger.canary_ready(job):
+                atomic_file(state, target, encoded.decode(), None)
+            if not intact(target, encoded):
+                raise Held("draft changed, review locally")
+            ledger.validated(job)
+        receipt: dict[str, int | str] = {
+            "completed": len(jobs),
+            "accounted_nanodollars": ledger.total(),
+        }
+        if stage == "canary" and transport is None:
+            receipt["canary_receipt"] = ledger.canary_receipt(manifest["canary"][0])
+        return receipt
 
 
 def example() -> _Manifest:
@@ -479,7 +586,7 @@ def example() -> _Manifest:
         "A display stayed green because silent sensors were missing from the count.",
         tags=scope.tags,
     )
-    return prepare(Inventory(scope, (sample,)), SAMPLE)[0]
+    return prepare(Inventory(scope, (sample,)), SAMPLE, simulation=True)[0]
 
 
 if __name__ == "__main__":

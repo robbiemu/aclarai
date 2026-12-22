@@ -1,5 +1,7 @@
 # Tutorial: Customizing the Web Search Tool
 
+> **Legacy service archive.** This page describes the earlier service stack or its design. For the installed client, see the [chat guide](../chat-exports.md) and [current architecture](../architecture.md).
+
 aclarai's agents can use "tools" to gather more information before making a decision. One of the most powerful is the web search tool, which allows agents to access up-to-date information from the internet.
 
 This tutorial will show you how to replace the default web search provider (Tavily) with a custom one, using the [Brave Search API](https://brave.com/search/api/) as an example.

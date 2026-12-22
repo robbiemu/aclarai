@@ -1,5 +1,7 @@
 # Concept Subject Linking System
 
+> **Legacy service archive.** This page describes the earlier service stack or its design. For the installed client, see the [chat guide](../chat-exports.md) and [current architecture](../architecture.md).
+
 This document describes the concept subject linking system implementation in aclarai, which automatically adds bidirectional links between concepts and their parent subjects.
 
 ## Overview

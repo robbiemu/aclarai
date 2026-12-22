@@ -33,6 +33,8 @@ def complete():
         }
     )
     return {
+        "model": "gpt-6.1-terra",
+        "service_tier": "default",
         "status": "completed",
         "output": [
             {"type": "message", "content": [{"type": "output_text", "text": text}]}
@@ -41,11 +43,12 @@ def complete():
     }
 
 
-def test_generated_tag_excludes_an_entire_mixed_source():
+@pytest.mark.parametrize("tag", ["aclarai-generated", "hindsight-generated"])
+def test_generated_tag_excludes_an_entire_mixed_source(tag):
     copied = replace(
         FACT,
         ref=replace(FACT.ref, unit_id="observation-2"),
-        tags=(*FACT.tags, "hindsight-generated"),
+        tags=(*FACT.tags, tag),
         text="Copied content without an inline provenance label.",
     )
     manifest, tasks = budget.prepare(Inventory(SCOPE, (FACT, copied)), budget.SAMPLE)
@@ -54,7 +57,9 @@ def test_generated_tag_excludes_an_entire_mixed_source():
 
 
 def test_ambiguous_throttle_cannot_release_a_reservation(tmp_path):
-    manifest, tasks = budget.prepare(Reader().inventory(), budget.SAMPLE)
+    manifest, tasks = budget.prepare(
+        Reader().inventory(), budget.SAMPLE, simulation=True
+    )
     (job,) = tasks
     prompt = tasks[job][2]
     ledger = budget.Ledger(tmp_path / "billing.sqlite", manifest)
@@ -79,7 +84,9 @@ def test_ambiguous_throttle_cannot_release_a_reservation(tmp_path):
 
 
 def test_mismatched_token_totals_are_not_settled(tmp_path):
-    manifest, tasks = budget.prepare(Reader().inventory(), budget.SAMPLE)
+    manifest, tasks = budget.prepare(
+        Reader().inventory(), budget.SAMPLE, simulation=True
+    )
     (job,) = tasks
     prompt = tasks[job][2]
     ledger = budget.Ledger(tmp_path / "billing.sqlite", manifest)
@@ -106,7 +113,7 @@ def campaign(monkeypatch, tmp_path):
     reader = Reader()
     plan = tmp_path / "policy.json"
     plan.write_text(json.dumps(budget.SAMPLE))
-    manifest = budget.estimate(profile, reader, plan)
+    manifest = budget.estimate(profile, reader, plan, simulation=True)
     approval = {
         "manifest": manifest["digest"],
         "stage": "canary",
@@ -146,7 +153,9 @@ def test_same_approval_cannot_replay_on_an_empty_ledger(campaign, tmp_path):
     ledger.rename(profile.state / "saved.sqlite")
     with pytest.raises(Held):
         run(profile)
-    replacement = budget.estimate(profile, reader, tmp_path / "policy.json")
+    replacement = budget.estimate(
+        profile, reader, tmp_path / "policy.json", simulation=True
+    )
     assert replacement["digest"] != approval["manifest"]
     with pytest.raises(Held):
         run(profile)

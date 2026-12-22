@@ -88,6 +88,50 @@ def requirement(name, version, hashes, extra="") -> str:
     )
 
 
+def user_guides() -> dict[str, bytes]:
+    """Preserve relative links when the offline guide becomes the kit's README."""
+    sources = {
+        "README.md": "release/OFFLINE.md",
+        "docs/chat-exports.md": "docs/chat-exports.md",
+        "docs/migration.md": "docs/migration.md",
+        "components/README.md": "components/README.md",
+        "components/SPENDING.md": "components/SPENDING.md",
+        "components/SYNC.md": "components/SYNC.md",
+        "components/estimate.example.json": "components/estimate.example.json",
+    }
+    guides = {}
+    for name, source in sources.items():
+        text = (HERE.parent / source).read_text(encoding="utf-8")
+        if name == "README.md":
+            text = text.replace("](../", "](")
+        elif name == "docs/chat-exports.md":
+            text = text.replace(
+                "#try-two-conversations", "#install-and-try-the-default-client"
+            )
+        elif name == "docs/migration.md":
+            text = text.replace("../release/OFFLINE.md", "../README.md").replace(
+                "../release/README.md",
+                "https://github.com/robbiemu/aclarai/blob/main/release/README.md",
+            )
+        elif name == "components/README.md":
+            text = (
+                text.replace(
+                    "https://github.com/robbiemu/aclarai/blob/main/components/SPENDING.md",
+                    "SPENDING.md",
+                )
+                .replace(
+                    "https://github.com/robbiemu/aclarai/blob/main/components/SYNC.md",
+                    "SYNC.md",
+                )
+                .replace(
+                    "[project documentation](https://github.com/robbiemu/aclarai)",
+                    "[chat documentation](../docs/chat-exports.md)",
+                )
+            )
+        guides[name] = text.encode("utf-8")
+    return guides
+
+
 def assemble(wheels, cache, output, commit):
     """No registry resolution or build is allowed during assembly."""
     manifest = load(CLIENT / "compatibility.json")
@@ -145,8 +189,9 @@ def assemble(wheels, cache, output, commit):
         pins[name] = requirement(name, item["version"], hashes)
 
     profiles = manifest["profiles"]
-    for mode in ("default", "neo4j", "extraction", "full"):
-        selected = {"default", mode} if mode != "full" else set(profiles)
+    for mode in (*profiles, "full", *manifest["aliases"]):
+        canonical = manifest["aliases"].get(mode, mode)
+        selected = {"default", canonical} if mode != "full" else set(profiles)
         names = {n for key in selected for n in profiles[key]}
         names.update(
             k for k, package in locked.items() if package["profile"] in selected
@@ -158,7 +203,7 @@ def assemble(wheels, cache, output, commit):
 
     contents["compatibility.json"] = encoded(manifest)
     contents["third-party.json"] = encoded(locked)
-    contents["README.md"] = (HERE / "OFFLINE.md").read_bytes()
+    contents.update(user_guides())
     contents["verify.py"] = (HERE / "verify_offline.py").read_bytes()
     checks = {k: digest(v) for k, v in contents.items()}
     contents["integrity.json"] = encoded(

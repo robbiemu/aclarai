@@ -1,5 +1,7 @@
 # Guide: Decontextualization Evaluation Workflow
 
+> **Legacy service archive.** This page describes the earlier service stack or its design. For the installed client, see the [chat guide](../chat-exports.md) and [current architecture](../architecture.md).
+
 This guide explains how to use the components of the decontextualization evaluation workflow. This system is responsible for assessing whether a factual claim can be understood on its own, without its original context.
 
 ## 🎯 Purpose

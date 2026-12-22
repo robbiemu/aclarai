@@ -5,8 +5,8 @@
     "aclarai": {
       "repo": "aclarai",
       "path": "components",
-      "version": "0.2.0",
-      "tag": "v0.2.0",
+      "version": "0.5.0",
+      "tag": "v0.5.0",
       "module": "aclarai.cli",
       "callables": [
         "main"
@@ -15,11 +15,13 @@
     "aclarai-contracts": {
       "repo": "aclarai-contracts",
       "path": ".",
-      "version": "0.2.0",
-      "tag": "v0.2.0",
+      "version": "0.4.0",
+      "tag": "v0.4.0",
       "module": "aclarai_contracts",
       "callables": [
         "Scope",
+        "ChatDigest",
+        "ChatExcerpt",
         "from_dict",
         "to_dict"
       ]
@@ -27,32 +29,42 @@
     "aclarai-reasoning": {
       "repo": "aclarai-reasoning",
       "path": ".",
-      "version": "0.2.0",
-      "tag": "v0.2.0",
+      "version": "0.4.1",
+      "tag": "v0.4.1",
       "module": "aclarai_reasoning",
       "callables": [
         "synthesize",
         "originals",
         "observation_support",
         "compare",
-        "risks"
+        "risks",
+        "summarize_chats",
+        "synthesize_chats",
+        "consolidate_references",
+        "write_chats"
       ]
     },
     "aclarai-obsidian": {
       "repo": "aclarai-obsidian",
       "path": ".",
-      "version": "0.2.0",
-      "tag": "v0.2.0",
+      "version": "0.5.0",
+      "tag": "v0.5.0",
       "module": "aclarai_obsidian",
       "callables": [
-        "Publisher"
+        "Publisher",
+        "render_chats",
+        "publish_chats",
+        "publish_library",
+        "render_updates",
+        "publish_updates",
+        "update_target"
       ]
     },
     "aclarai-hindsight": {
       "repo": "aclarai-hindsight",
       "path": ".",
-      "version": "0.2.0",
-      "tag": "v0.2.0",
+      "version": "0.5.0",
+      "tag": "v0.5.0",
       "module": "aclarai_hindsight",
       "callables": [
         "HindsightProvider",
@@ -62,19 +74,22 @@
     "aclarai-hindsight-server": {
       "repo": "aclarai-hindsight",
       "path": "server",
-      "version": "0.2.0",
-      "tag": "v0.2.0",
+      "version": "0.5.0",
+      "tag": "v0.5.0",
       "module": "aclarai_hindsight_server",
       "callables": [
         "Relationships",
-        "BankTables"
+        "BankTables",
+        "Screening",
+        "ScreeningContext",
+        "ScreeningStore"
       ]
     },
     "aclarai-neo4j": {
       "repo": "aclarai-neo4j",
       "path": ".",
-      "version": "0.2.0",
-      "tag": "v0.2.0",
+      "version": "0.4.0",
+      "tag": "v0.4.0",
       "module": "aclarai_neo4j",
       "callables": [
         "Provider"
@@ -83,18 +98,19 @@
     "aclarai-import": {
       "repo": "aclarai-import",
       "path": ".",
-      "version": "0.2.0",
-      "tag": "v0.2.0",
+      "version": "0.4.0",
+      "tag": "v0.4.0",
       "module": "aclarai_import",
       "callables": [
-        "document"
+        "document",
+        "parse_chats"
       ]
     },
     "aclarai-editor": {
       "repo": "aclarai-editor",
       "path": ".",
-      "version": "0.2.0",
-      "tag": "v0.2.0",
+      "version": "0.4.1",
+      "tag": "v0.4.1",
       "module": "aclarai_editor",
       "callables": [
         "plan_edits"
@@ -103,8 +119,8 @@
     "aclarai-claimify": {
       "repo": "aclarai_claimify",
       "path": ".",
-      "version": "0.2.0",
-      "tag": "v0.2.0",
+      "version": "0.4.0",
+      "tag": "v0.4.0",
       "module": "aclarai_claimify.adapter",
       "callables": [
         "extract"
@@ -118,15 +134,21 @@
       "aclarai-reasoning",
       "aclarai-editor",
       "aclarai-obsidian",
+      "aclarai-import"
+    ],
+    "hindsight": [
       "aclarai-hindsight"
     ],
     "neo4j": [
       "aclarai-neo4j"
     ],
     "extraction": [
-      "aclarai-import",
       "aclarai-claimify"
     ]
+  },
+  "aliases": {
+    "claimify": "extraction",
+    "importers": "default"
   },
   "administrator_only": [
     "aclarai-hindsight-server"

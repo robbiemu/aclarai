@@ -1,5 +1,7 @@
 # Trending Topics Job
 
+> **Legacy service archive.** This page describes the earlier service stack or its design. For the installed client, see the [chat guide](../chat-exports.md) and [current architecture](../architecture.md).
+
 The Trending Topics Job is a scheduled component that analyzes concept mention patterns in the aclarai knowledge graph to identify trending concepts and generate automated reports.
 
 ## Overview

@@ -1,5 +1,7 @@
 # Concept Embedding Refresh System
 
+> **Legacy service archive.** This page describes the earlier service stack or its design. For the installed client, see the [chat guide](../chat-exports.md) and [current architecture](../architecture.md).
+
 This document describes the implementation of the concept embedding refresh system in aclarai, which automatically updates embeddings for Tier 3 concept files on a scheduled basis.
 
 ## Overview

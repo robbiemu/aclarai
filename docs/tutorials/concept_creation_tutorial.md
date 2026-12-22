@@ -1,5 +1,7 @@
 # Concept Creation Tutorial
 
+> **Legacy service archive.** This page describes the earlier service stack or its design. For the installed client, see the [chat guide](../chat-exports.md) and [current architecture](../architecture.md).
+
 This tutorial explains the end-to-end flow from text processing to the creation of `[[Concept]]` Markdown files in aclarai, showing how the concept promotion pipeline automatically generates Tier 3 concept documents.
 
 ## Overview

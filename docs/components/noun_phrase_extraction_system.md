@@ -1,5 +1,7 @@
 # Noun Phrase Extraction System
 
+> **Legacy service archive.** This page describes the earlier service stack or its design. For the installed client, see the [chat guide](../chat-exports.md) and [current architecture](../architecture.md).
+
 This document provides a high-level overview of the Noun Phrase Extraction system, a core component of aclarai's concept detection pipeline.
 
 ## Overview

@@ -1,5 +1,7 @@
 # Decontextualization Evaluation Agent
 
+> **Legacy service archive.** This page describes the earlier service stack or its design. For the installed client, see the [chat guide](../chat-exports.md) and [current architecture](../architecture.md).
+
 The Decontextualization Evaluation Agent is a specialized component within the aclarai system responsible for assessing the semantic autonomy of a given factual claim. Its primary goal is to determine if a claim can be fully understood and verified on its own, without needing access to the original source text or conversational context from which it was extracted.
 
 ## 🎯 Purpose

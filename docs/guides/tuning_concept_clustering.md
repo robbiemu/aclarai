@@ -1,5 +1,7 @@
 # Tuning Concept Clustering
 
+> **Legacy service archive.** This page describes the earlier service stack or its design. For the installed client, see the [chat guide](../chat-exports.md) and [current architecture](../architecture.md).
+
 ## UI Configuration
 Concept clustering parameters can now be adjusted through the Aclarai UI panel under the "Highlight & Summary" section. This provides an easy way to tune the clustering behavior without manually editing configuration files.
 
