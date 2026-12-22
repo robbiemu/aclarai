@@ -94,7 +94,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           repository: robbiemu/aclarai-obsidian
-          ref: 846218bcba5b132801072b6a073c526c79f37850
+          ref: e4517010b6833adf8794205e1fbfbfde09fea8f9
           path: inputs/aclarai-obsidian
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
