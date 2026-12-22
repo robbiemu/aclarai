@@ -179,7 +179,7 @@ The profile stores local paths. The private `.aclarai/` directory contains sensi
 | Invalid export or unsupported records | Check UTF-8, extension, IDs and message shape. Convert a copy to simple JSON. Avoid hard links, symlinks and duplicate fields. |
 | A preview or checkpoint is missing or changed | Preserve the current files. Restore a complete, consistent backup to its original paths, or rebuild in a new workspace and publish to a fresh destination. |
 | Publication was interrupted | Stop other writers and repeat the same command. It checks the recorded folder identities before proceeding. |
-| The generated folder already exists or changed | Keep the folder and any manual edits. Use the original workspace for an intact set, or choose a new destination. An extra file, changed permissions or an edited page can block a refresh. |
+| The generated folder already exists or changed | Keep the folder and any manual edits. On macOS, [check for a tracking change](migration.md#coming-from-060). Use the original workspace for an intact set. Extra files, changed permissions or edited pages may require a new destination. |
 | A directory move failed | Use a physical path on the same local filesystem, with private permissions, hard links and exclusive directory renames and swaps. Network shares and some synced folders lack these operations. |
 
 A held command returns exit code 2. The output includes a short reason. Avoid sharing exports, previews, private paths or complete diagnostic logs when asking for help.

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "aclarai"
-version = "0.6.0"
+version = "0.6.1"
 description = "Turn exported AI chats into a linked Markdown vault, with optional Hindsight and Neo4j readers."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -24,7 +24,7 @@ dependencies = [
     "aclarai-import==0.4.0",
     "aclarai-reasoning==0.4.1",
     "aclarai-editor==0.4.1",
-    "aclarai-obsidian==0.5.0",
+    "aclarai-obsidian==0.5.1",
 ]
 
 [project.urls]

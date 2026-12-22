@@ -1,5 +1,10 @@
 # aclarai release history
 
+## 0.6.1 · Resume refreshes after macOS tracking
+
+- Upgrade to aclarai-obsidian 0.5.1. An intact managed folder can now refresh when macOS marks its files as tracked and changes their status times.
+- Preserve the original approvals and receipts. Edits, file replacements and unexpected files still block publication.
+
 ## 0.6.0 · Refresh approved pages after Hindsight finishes
 
 - Listen for signed completion events with `sync --run --webhook-port PORT --webhook-secret-file FILE`. Check the authorized scope at startup, after bursts of changes and once a day while running.

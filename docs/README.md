@@ -22,4 +22,4 @@
 
 ### Legacy service archive
 
-The older [architecture notes](arch), [component descriptions](components), [guides](guides), [tutorials](tutorials), [Compose instructions](DOCKER_COMPOSE_USAGE.md) and [environment reference](ENVIRONMENT_CONFIGURATION.md) describe the earlier multi-service application or design proposals. They can involve databases, background jobs and paid models. Use the client guides above for 0.6.0.
+The older [architecture notes](arch), [component descriptions](components), [guides](guides), [tutorials](tutorials), [Compose instructions](DOCKER_COMPOSE_USAGE.md) and [environment reference](ENVIRONMENT_CONFIGURATION.md) describe the earlier multi-service application or design proposals. They can involve databases, background jobs and paid models. Use the client guides above for 0.6.1.
