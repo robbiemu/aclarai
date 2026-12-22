@@ -51,6 +51,7 @@ def check(root: Path, wheels: Path, cache: Path | None) -> None:
         {
             "scenarios.py",
             "installed_hindsight.py",
+            "installed_events.py",
             "installed_continuity.py",
             "installed_incremental.py",
         },

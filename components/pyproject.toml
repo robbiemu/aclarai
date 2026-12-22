@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "aclarai"
-version = "0.5.0"
+version = "0.6.0"
 description = "Turn exported AI chats into a linked Markdown vault, with optional Hindsight and Neo4j readers."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -34,10 +34,10 @@ Issues = "https://github.com/robbiemu/aclarai/issues"
 Changelog = "https://github.com/robbiemu/aclarai/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
-hindsight = ["aclarai-hindsight==0.5.0"]
+hindsight = ["aclarai-hindsight==0.6.0"]
 neo4j = ["aclarai-neo4j==0.4.0"]
 extraction = ["aclarai-claimify[contracts]==0.4.0"]
-full = ["aclarai-hindsight==0.5.0", "aclarai-neo4j==0.4.0", "aclarai-claimify[contracts]==0.4.0"]
+full = ["aclarai-hindsight==0.6.0", "aclarai-neo4j==0.4.0", "aclarai-claimify[contracts]==0.4.0"]
 # Backward-compatible aliases for existing install scripts.
 importers = ["aclarai-import==0.4.0"]
 claimify = ["aclarai-claimify[contracts]==0.4.0"]

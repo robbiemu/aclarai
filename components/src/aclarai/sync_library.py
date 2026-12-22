@@ -83,6 +83,30 @@ class GroupCache:
         atomic_file(self.path.parent, self.path, new, self.raw)
         self.raw = new
 
+    def combine(self, reason, scope, evidence, groups) -> tuple[Page, ...]:
+        """Reuse the last higher tiers only for byte-equivalent verified inputs."""
+        key = fingerprint(["combined-v1", PROCESSING, scope, evidence, groups])
+        path = self.root.parent / "combined.json"
+        limit = 64 * 1024**2
+        old = None
+        if os.path.lexists(path):
+            record = load(path, limit)
+            if record["checksum"] != fingerprint([record["key"], record["pages"]]):
+                raise Held("changed combined references")
+            if record["key"] == key:
+                cached: tuple[Page, ...] = from_dict(tuple[Page, ...], record["pages"])
+                return cached
+            old = canonical(record)
+        pages: tuple[Page, ...] = reason.consolidate_references(evidence, groups)
+        content = canonical(
+            {"key": key, "pages": pages, "checksum": fingerprint([key, pages])}
+        )
+        # Keep one replaceable snapshot. Large views still work without this
+        # optimization. Every pass checks the groups, links and live evidence.
+        if len(content.encode()) <= limit:
+            atomic_file(self.root.parent, path, content, old)
+        return pages
+
 
 def _assemble(space, selected, records=()) -> tuple[dict[str, bytes], dict[str, int]]:
     """Join only current, verified groups, checking links before and after."""
@@ -104,8 +128,8 @@ def _assemble(space, selected, records=()) -> tuple[dict[str, bytes], dict[str, 
         groups.append(group)
     pages: tuple[Page, ...] = ()
     if groups:
-        library = space.reason.consolidate_references(
-            tuple(evidence.values()), tuple(groups)
+        library = space.cache.combine(
+            space.reason, space.scope, tuple(evidence.values()), tuple(groups)
         )
         pages = space.link_pages(library)
         names = {basename(space.scope, p) + ".md" for p in pages}

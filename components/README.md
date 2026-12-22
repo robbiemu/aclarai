@@ -1,10 +1,10 @@
-# aclarai 0.5.0
+# aclarai 0.6.0
 
 Turn exported AI conversations into a Markdown vault. Read a project summary, see how concepts fit together under a subject and trace each point to the original speaker. Import later exports to update the same collection. The default workflow runs locally without a model, database, account or memory service.
 
 ## Start with a local export
 
-Use standard CPython 3.11–3.14 on macOS or Linux. Work outside any vault, on a local filesystem with private permissions, hard links and atomic directory swaps. Obsidian is optional. For this beta candidate, verify the SHA-256 of `aclarai-0.5.0-offline.zip` against a trusted build record before extracting it. From the extracted kit, run the following commands.
+Use standard CPython 3.11–3.14 on macOS or Linux. Work outside any vault, on a local filesystem with private permissions, hard links and atomic directory swaps. Obsidian is optional. For this beta candidate, verify the SHA-256 of `aclarai-0.6.0-offline.zip` against a trusted build record before extracting it. From the extracted kit, run the following commands.
 
 ```sh
 python3 -I -B verify.py
@@ -40,14 +40,14 @@ Import prepares summaries (Tier 2), then concept and subject pages (Tier 3) wher
 
 ## Choose optional features
 
-Install **one** requirements file in place of `default.txt` in the kit instructions. The corresponding pip extras below apply to the matching 0.5.0 wheel set. Keep each workspace on one source. Installing extra packages leaves `aclarai init` in local chat mode.
+Install **one** requirements file in place of `default.txt` in the kit instructions. The corresponding pip extras below apply to the matching 0.6.0 wheel set. Keep each workspace on one source. Installing extra packages leaves `aclarai init` in local chat mode.
 
 | Kit file | Matching package | Additional use |
 | --- | --- | --- |
-| `hindsight.txt` | `aclarai[hindsight]==0.5.0` | Read an existing authorized memory bank |
-| `neo4j.txt` | `aclarai[neo4j]==0.5.0` | Read an initialized graph partition |
-| `extraction.txt` | `aclarai[extraction]==0.5.0` | Extract candidates through the Python API |
-| `full.txt` | `aclarai[full]==0.5.0` | All three client features |
+| `hindsight.txt` | `aclarai[hindsight]==0.6.0` | Read an existing authorized memory bank |
+| `neo4j.txt` | `aclarai[neo4j]==0.6.0` | Read an initialized graph partition |
+| `extraction.txt` | `aclarai[extraction]==0.6.0` | Extract candidates through the Python API |
+| `full.txt` | `aclarai[full]==0.6.0` | All three client features |
 
 The optional Python function `aclarai.raw.import_source` returns a document with source spans for raw graph inputs. Install extraction and inject an explicit completion configuration for candidates. A supplied model may transmit data or incur charges. See [Claimify](https://github.com/robbiemu/aclarai_claimify). No graph writes or model calls run automatically. Existing memory bypasses extraction. Optimization and server administration are separate.
 
@@ -165,7 +165,7 @@ A source summary explains the evidence and its limits. Concept and subject pages
 
 A correction to one source can change a comparison, a concept or the conclusion of a subject page. Use `sync` to preview this connected collection, approve the first edition and allow later refreshes inside **`Aclarai Updates/`**. Keep personal notes and earlier deliveries in their own folders.
 
-Use a restricted Hindsight workspace with `--no-incorporation`. Set `VAULT` to the physical absolute path of an existing Obsidian vault on the workspace filesystem. Start with `aclarai sync --vault "$VAULT"`. Open `updates/previews/<approval>/Aclarai-Updates.md` in private state. Approval covers future changes in the same scope. Follow the [sync guide](https://github.com/robbiemu/aclarai/blob/main/components/SYNC.md) to approve, run one refresh, poll in the foreground or revoke access. The ordinary `follow` command continues to update scratch only.
+Use a restricted Hindsight workspace with `--no-incorporation`. Set `VAULT` to the physical absolute path of an existing Obsidian vault on the workspace filesystem. Start with `aclarai sync --vault "$VAULT"`. Open `updates/previews/<approval>/Aclarai-Updates.md` in private state. Approval covers future changes in the same scope. Follow the [sync guide](https://github.com/robbiemu/aclarai/blob/main/components/SYNC.md) to approve, run one refresh or revoke access. For live updates, [connect Hindsight events](https://github.com/robbiemu/aclarai/blob/main/components/SYNC.md#refresh-after-hindsight-finishes). A foreground listener combines bursts and checks daily for missed changes. Foreground polling is still available for banks without signed delivery. The ordinary `follow` command continues to update scratch only.
 
 ### Screened incremental handoff
 

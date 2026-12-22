@@ -1,5 +1,11 @@
 # aclarai changelog
 
+## 0.6.0 · Refresh approved pages after Hindsight finishes
+
+- Listen for signed completion events with `sync --run --webhook-port PORT --webhook-secret-file FILE`. Check the authorized scope at startup, after bursts of changes and once a day while running.
+- Remember event receipts across restarts. Let one publisher handle a batch, preserve later arrivals and reuse the last verified combined view when the inputs match.
+- Keep the existing ordinary and screened approvals, citation checks, historical deliveries and spending limits. Chat exports remain the default. The optional Hindsight reader and separate administrator package move to 0.6.0. The administrator package only updates its reader pin.
+
 ## 0.5.0 · Maintain a Hindsight collection in Obsidian
 
 - Preview and approve a separate `Aclarai Updates/` folder. Run one check or follow changes in the foreground. Reuse verified source groups and rebuild the linked summaries, subjects, topics and concepts.

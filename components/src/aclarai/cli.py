@@ -237,16 +237,33 @@ def _add_sync(commands):
         default=0,
         help="return after N passes, even during catch-up",
     )
-    cmd.add_argument(
+    cadence = cmd.add_mutually_exclusive_group()
+    cadence.add_argument(
         "--follow",
         action="store_true",
         help="keep polling in the foreground with --run",
     )
+    cadence.add_argument(
+        "--webhook-port",
+        type=int,
+        metavar="PORT",
+        help="with --run, accept signed Hindsight events on loopback and reconcile daily",
+    )
+    cmd.add_argument(
+        "--webhook-secret-file",
+        metavar="FILE",
+        help="private file with the dedicated signing secret for --webhook-port",
+    )
+    cmd.add_argument(
+        "--on-retain",
+        action="store_true",
+        help="use retain.completed instead of consolidation.completed for event sync",
+    )
     cmd.add_argument(
         "--interval",
         type=float,
-        default=60,
-        help="seconds between checks while following",
+        default=None,
+        help="seconds between checks with --follow (default 60)",
     )
 
 

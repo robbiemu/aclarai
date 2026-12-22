@@ -10,6 +10,7 @@ from aclarai_contracts import Scope
 from aclarai_hindsight import EvidenceJournal, HindsightProvider
 from aclarai_hindsight.sources import fingerprint, sha
 from disposable import disposable
+from installed_events import live_updates
 
 
 def run(cli):
@@ -109,10 +110,13 @@ def run(cli):
             "current"
         ]
         assert command(*delivery, "--run", sync=True)["action"] == "unchanged"
-        fixture.sql(
-            "UPDATE memory_units SET tags=array_append(tags,'#private') WHERE id=%s",
-            second,
-        )
+        with live_updates(cli, profile, vault, root, screened=True) as notify:
+            fixture.sql(
+                "UPDATE memory_units SET tags=array_append(tags,'#private') WHERE id=%s",
+                second,
+            )
+            result = notify()
+            assert result["phase"] == "partial" and result["missing"] == 2
         assert command(*delivery, "--run", sync=True, code=2)["missing"] == 2
         assert not list((vault / "Aclarai Updates").glob("live-*.md"))
         assert command(*delivery, "--revoke", sync=True)["suspended"]
