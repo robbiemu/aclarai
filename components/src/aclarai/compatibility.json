@@ -5,8 +5,8 @@
     "aclarai": {
       "repo": "aclarai",
       "path": "components",
-      "version": "0.6.0",
-      "tag": "v0.6.0",
+      "version": "0.6.1",
+      "tag": "v0.6.1",
       "module": "aclarai.cli",
       "callables": [
         "main"
@@ -47,8 +47,8 @@
     "aclarai-obsidian": {
       "repo": "aclarai-obsidian",
       "path": ".",
-      "version": "0.5.0",
-      "tag": "v0.5.0",
+      "version": "0.5.1",
+      "tag": "v0.5.1",
       "module": "aclarai_obsidian",
       "callables": [
         "Publisher",

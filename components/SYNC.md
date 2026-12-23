@@ -50,6 +50,12 @@ Open `Aclarai Updates/Aclarai-Updates.md`. Keep personal notes outside this fold
 aclarai --profile "$PROFILE" sync --vault "$VAULT" --run
 ```
 
+### If aclarai reports a changed folder on macOS
+
+iCloud Drive can mark new files as tracked after publication. Versions before 0.6.1 could then stop even when every file was intact. Keep the files downloaded locally. Stop the previous listener, install the 0.6.1 Hindsight profile and repeat the same command using your original workspace, vault and receipts. The offline kit includes `docs/migration.md`. If macOS asks for iCloud Drive access, grant it only to the process you chose to run the publisher. The background process can need its own permission.
+
+A real edit, a file added to the managed folder or a missing receipt still blocks updates. Preserve those files before recovery. Avoid editing or syncing the same folder from another device during a refresh.
+
 ## Refresh after Hindsight finishes
 
 Suppose a new trial arrives while aclarai is updating a comparison. The current pass can finish or retry if its evidence changed. The next check picks up the new trial without starting a second publisher. Chat replies and Hindsight's delivery worker can continue while aclarai works.

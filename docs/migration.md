@@ -1,8 +1,8 @@
 # Upgrade and rollback
 
-## Choose the matching 0.6.0 installation
+## Choose the matching 0.6.1 installation
 
-Use a fresh environment and the [verified kit](../release/OFFLINE.md). The host, Hindsight reader and administrator extension use 0.6.0. Obsidian stays at 0.5.0. Reasoning and editor stay at 0.4.1. Contracts, import, Neo4j and Claimify stay at 0.4.0. All use contract API 1. The two earlier 0.3.0 builds had different uses. Identify your workspace by its profile and files before switching.
+Use a fresh environment and the [verified kit](../release/OFFLINE.md). The 0.6.1 client uses aclarai-obsidian 0.5.1. The Hindsight reader and administrator extension stay at 0.6.0. Reasoning and editor stay at 0.4.1. Contracts, import, Neo4j and Claimify stay at 0.4.0. All use contract API 1. The two earlier 0.3.0 builds had different uses. Identify your workspace by its profile and files before switching.
 
 | Earlier use | Kit file | Workspace action |
 | --- | --- | --- |
@@ -12,6 +12,17 @@ Use a fresh environment and the [verified kit](../release/OFFLINE.md). The host,
 | Raw graph extraction through the Python API | `extraction.txt` or `full.txt` | Supply the model explicitly. Use `full.txt` if you also require a reader. |
 
 Hindsight moved out of the default installation. An explicit reader profile with a missing extra fails diagnostics. Install the matching profile in a new environment. Never replace it with a chat profile to clear the error. New Hindsight setup scripts must include `init --backend hindsight` before reader options. The `importers` extra is an alias for the default capabilities. `claimify` selects extraction.
+
+## Coming from 0.6.0
+
+On macOS, iCloud Drive can mark a file as tracked after publication. This changes its status time even if every word is unchanged. Earlier clients could mistake this for an edit and stop a refresh.
+
+Stop the old listener, back up the workspace and install 0.6.1 with the same profile type. Keep the original vault, hidden locators and receipts. Make the files available locally before retrying.
+
+- For chats, repeat the same `aclarai publish --vault Vault` command using your original destination and `--draft` if you specified one.
+- For a maintained Hindsight folder, restart the same approved [listener](../components/SYNC.md#refresh-after-hindsight-finishes) or repeat the original `sync --run` command. You can keep the existing approval and bank import.
+
+If the client still reports a conflict, preserve any edits and check the vault and receipts. Never delete receipts to force a refresh. The fix accepts only a later status time with the macOS tracking flag and verifies the full contents, identity, modification time, permissions and folder membership.
 
 ## Coming from 0.5.0
 

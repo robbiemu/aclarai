@@ -49,11 +49,11 @@
     "wheel_sha256": "0e51a10cadaa4c78214fd6aec022e81f149cb5453ae8f1494a17c7a9ea0e714e"
   },
   "aclarai-obsidian": {
-    "commit": "ea5b3b3350fa04aa964ec5fe60bd2fb168340c58",
+    "commit": "e4517010b6833adf8794205e1fbfbfde09fea8f9",
     "repo": "aclarai-obsidian",
-    "sdist_sha256": "937250554c3cd9227828d5b666dda4565abfec6fb601afed1e180ae58baf998c",
-    "version": "0.5.0",
-    "wheel_sha256": "1db1d4adc7b78ebbaa66ce34ce86667547fca90a269c5c0dc0c4aa31bd983903"
+    "sdist_sha256": "c758b8d98badf2f41fcce6d945829ed7f25a06d3a269d85ba0bbfdffc9f91d79",
+    "version": "0.5.1",
+    "wheel_sha256": "064c828c81b012a276f6f2bc4032079c7f993ebbdb1053c540a5a6d7e003042b"
   },
   "aclarai-reasoning": {
     "commit": "001ed96161decfcbc21cd49e3b3420b70d7bb24f",
