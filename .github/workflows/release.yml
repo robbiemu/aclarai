@@ -76,7 +76,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           repository: robbiemu/aclarai-reasoning
-          ref: c6fa9715152da4ef8d642a3a1706ee2e8bf240c8
+          ref: 33c1463a25fe128073543fafb317341b4fd26758
           path: inputs/aclarai-reasoning
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -100,7 +100,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           repository: robbiemu/aclarai-editor
-          ref: dd980d8bd81265c9861a80488ab34da31df0a670
+          ref: 3efaf268f1fbc60b23861dcd5ca15680a8a9c786
           path: inputs/aclarai-editor
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0

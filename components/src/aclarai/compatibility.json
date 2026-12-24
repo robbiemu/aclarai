@@ -39,6 +39,7 @@
         "model_prompt",
         "requires_correction",
         "correction_support",
+        "prior_omission_checkpoint",
         "originals",
         "observation_support",
         "compare",

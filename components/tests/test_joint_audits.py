@@ -3,6 +3,7 @@
 import json
 from dataclasses import replace
 
+import aclarai_reasoning
 import aclarai_reasoning.references as references
 import pytest
 from aclarai import group_cache, publication, sync_library
@@ -197,3 +198,146 @@ def test_audit_does_not_qualify_another_sources_beacon_claim(
     for text in joint:
         assert WARNING not in text and "A correction changes" not in text
         assert (audit in text) == cite_audit
+
+
+BEACON = "The display stayed green because silent beacons were omitted from the total."
+COUNT = "A systems audit found that the silent beacons were counted."
+DURATION = "The beacon test ran for two hours."
+
+
+def _mixed_rows(audits, *, with_claim=True):
+    texts = [CLAIM if with_claim else CLOSED, BEACON, *audits]
+    mixed = tuple(record("mixed", uid(500 + i), text) for i, text in enumerate(texts))
+    duration = record("log", uid(700), DURATION)
+    observation = replace(
+        record("obs", uid(800), "Joint observation."),
+        kind="observation",
+        sources=(mixed[1].ref, duration.ref),
+    )
+    return (*mixed, duration, observation)
+
+
+def _mixed_demo(root, monkeypatch, mode, audits, *, with_claim=True):
+    rows = _mixed_rows(audits, with_claim=with_claim)
+    if mode == "ordinary":
+        demo = Demo(root, monkeypatch)
+        demo.reader.current = Inventory(SCOPE, rows)
+        return demo
+    frozen = mode == "frozen"
+    with monkeypatch.context() as setup:
+        setup.setattr(Bank, "initialize", lambda _bank: None)
+        demo = Demo(root, monkeypatch, screened=True)
+    bank = demo.bank
+    bank.rows = (
+        ([] if frozen else bank.rows[:1])
+        + document(500, len(rows) - 2, 10 if frozen else 40)
+        + document(700, 1, 41)
+    )
+    bank.texts.update({row.ref.unit_id: row.text for row in rows[:-1]})
+    bank.links = [(uid(800), [uid(501), uid(700)], 42)]
+    if frozen:
+        bank.baseline([bank.identities()[0]])
+    bank.initialize()
+    return demo
+
+
+def _beacon_page(folder):
+    (page,) = (
+        text
+        for path in folder.glob("*.md")
+        if 'kind: "synthesis"' in (text := path.read_text())
+        and uid(501) in text
+        and uid(700) in text
+    )
+    refs = json.loads(page.split("\ncitations: ", 1)[1].splitlines()[0])
+    return page, [ref["unit_id"] for ref in refs]
+
+
+def _check_beacon(folder, audits):
+    page, ids = _beacon_page(folder)
+    expected = [uid(501), uid(700)]
+    if COUNT in audits:
+        expected.append(uid(502 + audits.index(COUNT)))
+    assert sorted(ids) == sorted(expected)
+    assert (WARNING in page) == (COUNT in audits)
+    assert (WRONG in page) == (COUNT not in audits)
+
+
+@pytest.mark.parametrize("mode", ["ordinary", "screened", "frozen"])
+@pytest.mark.parametrize("size", [1, 24, 25])
+@pytest.mark.parametrize("audits", [(AUDIT,), (AUDIT, COUNT), (COUNT, AUDIT)])
+def test_joint_beacon_reading_uses_only_the_beacon_count(
+    tmp_path, monkeypatch, mode, size, audits
+):
+    demo = _mixed_demo(tmp_path, monkeypatch, mode, audits)
+    if mode == "screened" and size == 1:
+        assert demo.once(facts_per_batch=size)["phase"] == "catching_up"
+    result = demo.enable(facts_per_batch=size)
+    if mode == "frozen":
+        assert result["frozen"] == 1
+    _check_beacon(demo.folder, audits)
+    assert demo.run(cycles=1)["processed"] == 0
+    _check_beacon(demo.folder, audits)
+
+
+def test_existing_ballot_citation_disappears_on_upgrade(tmp_path, monkeypatch):
+    demo = _mixed_demo(tmp_path, monkeypatch, "ordinary", (AUDIT,))
+    mixed = _mixed_rows((AUDIT,))
+    with monkeypatch.context() as old:
+        old.setattr(group_cache, "COMBINED_VERSION", "combined-v4")
+        old.setattr(
+            references,
+            "correction_support",
+            lambda _: {e.ref: mixed[2] for e in mixed[:2]},
+        )
+        demo.enable()
+        page, ids = _beacon_page(demo.folder)
+        assert uid(502) in ids and WARNING in page
+    receipts = demo.state / "updates" / "groups.json"
+    before = receipts.read_bytes()
+    result = demo.run(cycles=1)
+    assert result["changed"] and result["processed"] == 0
+    _check_beacon(demo.folder, (AUDIT,))
+    assert not demo.run(cycles=1)["changed"]
+    assert before == receipts.read_bytes()
+
+
+@pytest.mark.parametrize("audits", [(AUDIT,), (AUDIT, COUNT), (COUNT, AUDIT)])
+def test_one_time_beacon_delivery_without_the_ballot_claim(tmp_path, audits):
+    reader = Reader(*_mixed_rows(audits, with_claim=False))
+    target = tmp_path / "delivery"
+    target.mkdir()
+    (target / ".obsidian").mkdir()
+    with Workspace(replace(profile(tmp_path), incorporation=False)) as space:
+        assert space.cycle(reader, 10)["phase"] == "settled"
+        plan = publication.publish(space, reader, target, "notes")
+        approval = plan["approval"]
+        _check_beacon(space.state / "previews" / approval, audits)
+        result = publication.publish(space, reader, target, "notes", approve=approval)
+        assert result["status"] == "applied"
+        _check_beacon(target / "notes", audits)
+
+
+def test_previous_private_conflict_is_verified_and_refreshed(tmp_path, monkeypatch):
+    reader = Reader(*_mixed_rows((AUDIT,), with_claim=False))
+    current = aclarai_reasoning.synthesize
+
+    def previous(items, *, group_id, model=None):
+        return aclarai_reasoning.prior_omission_checkpoint(
+            items, group_id=group_id
+        ) or current(items, group_id=group_id, model=model)
+
+    with Workspace(replace(profile(tmp_path), incorporation=False)) as space:
+        with monkeypatch.context() as old:
+            old.setattr(aclarai_reasoning, "synthesize", previous)
+            assert space.cycle(reader, 10)["phase"] == "settled"
+        originals = {
+            p: p.read_bytes() for p in (space.state / "references").glob("*.md")
+        }
+        prior = next(p for p, data in originals.items() if WARNING.encode() in data)
+        result = space.cycle(reader, 10)
+        assert result["phase"] == "settled" and result["processed"] == 0
+        assert all(p.read_bytes() == content for p, content in originals.items())
+        prior.write_bytes(originals[prior] + b"changed")
+        with pytest.raises(Held):
+            publication.verify_library(space, reader.current)
