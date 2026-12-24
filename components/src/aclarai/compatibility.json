@@ -38,6 +38,7 @@
         "finish_batches",
         "model_prompt",
         "requires_correction",
+        "correction_support",
         "originals",
         "observation_support",
         "compare",

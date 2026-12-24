@@ -13,7 +13,7 @@ from aclarai_obsidian import (
     digest,
     render_updates,
 )
-from aclarai_reasoning.frames import disputed_result
+from aclarai_reasoning import correction_support
 
 from . import drafts
 from .batches import Readings, Rotation, assisted_pages
@@ -267,17 +267,23 @@ class ScreenedUpdates(IncrementalWorkspace):
             for parent in row["parents"]
             if active[parent]["state"] == "frozen"
         }
-        support = []
-        for parent in sorted(parents):
-            # Match consolidation's first correction in original evidence order.
-            correction = min(
-                (e for e in run.tasks[parent] if disputed_result(e.text, e.conditions)),
-                key=lambda e: e.ref.unit_id,
-                default=None,
-            )
-            if correction is not None:
-                support.append(correction)
-        return tuple(support)
+        if not parents:
+            return ()
+        cited = {
+            e.ref
+            for key, row in active.items()
+            if row["state"] == "staged" and parents.intersection(row["parents"])
+            for e in run.tasks[key]
+        }
+        # Inspect complete parents, then keep only the corrections for the
+        # original facts a staged observation actually cites.
+        support = {
+            fact.ref: fact
+            for parent in sorted(parents)
+            for ref, fact in correction_support(run.tasks[parent]).items()
+            if ref in cited
+        }
+        return tuple(support.values())
 
     def _finish(self, run, provider) -> dict[str, object]:
         if run.rotation.interrupted:

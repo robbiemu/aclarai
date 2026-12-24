@@ -10,7 +10,7 @@ from . import drafts
 from .handoff import load
 from .workflow import PROCESSING, Held, fingerprint
 
-COMBINED_VERSION = "combined-v3"
+COMBINED_VERSION = "combined-v4"
 
 
 def _sectioned(pages: tuple[Page, ...]) -> bool:

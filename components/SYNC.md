@@ -249,7 +249,7 @@ To publish cleared revisions, start with a screened preview. This also stages an
 aclarai --profile "$PROFILE" sync --screened --vault "$VAULT"
 ```
 
-Inspect the private preview and set `APPROVAL` as above. Frozen groups stay out of the standalone updates. A frozen fact can still support a new comparison and appear in its citations. If an observation omits a retraction from a frozen source it cites, the combined view includes the first verified correction from that source. The worker rechecks that citation before publication. Verify that this is appropriate for the destination.
+Inspect the private preview and set `APPROVAL` as above. Frozen groups stay out of the standalone updates. A frozen fact can still support a new comparison and appear in its citations. If an observation omits a correction from a frozen source it cites, the combined view includes one verified correction from that source. A retraction takes priority. A counting audit applies only when the observation cites an omission claim from that source. The worker rechecks that citation before publication. Verify that this is appropriate for the destination.
 
 ```sh
 aclarai --profile "$PROFILE" sync --screened --vault "$VAULT" --approve "$APPROVAL"
