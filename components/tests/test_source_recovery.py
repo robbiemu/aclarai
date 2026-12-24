@@ -184,3 +184,123 @@ def test_failed_preview_never_suspends_or_rewrites_state(tmp_path, monkeypatch):
     (bank.state / "STOP").touch()
     reads = bank.scans
     assert preview(bank)["phase"] == "retry" and reads == bank.scans
+
+
+def test_all_sources_deferred_preserves_prior_selection(tmp_path, monkeypatch):
+    bank = Bank(tmp_path, monkeypatch)
+    bank.initialize()
+    bank.command("drafts")
+    before = snapshot(bank)
+    bank.rows = [turn(3, 1, 1, 3), turn(4, 2, 2, 3)]
+    report = preview(bank)
+    assert report["phase"] == "retry" and report["reason"] == "empty_selection"
+    assert report["missing"] == 0
+    assert report["reasons"]["deferred"]["incomplete_session"] == 2
+    assert before == snapshot(bank)
+
+
+def test_recovery_reports_model_batch_limit_before_reading(
+    tmp_path, monkeypatch, capsys
+):
+    bank = Bank(tmp_path, monkeypatch)
+    bank.initialize()
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "aclarai",
+            "--profile",
+            str(bank.path),
+            "incremental",
+            "--recovery-preview",
+            "--facts-per-batch",
+            "25",
+        ],
+    )
+    with pytest.raises(SystemExit) as exc:
+        cli.main()
+    assert exc.value.code == 2 and "1–24" in capsys.readouterr().err
+    assert bank.scans == 0
+
+
+def codex_bank(tmp_path, patch, live="turn"):
+    rules = tuple(
+        replace(r, synthesis=live if r.delivery == "live" else "turn")
+        if r.source == "codex:*"
+        else r
+        for r in DEFAULTS
+    )
+    patch.setattr(fixture, "POLICY", replace(fixture.POLICY, sources=rules))
+    return Bank(tmp_path, patch)
+
+
+def copies(bank, modes, *, old=False):
+    bank.rows = bank.rows[:2]
+    bank.attempts = []
+    for part, mode in modes:
+        live = mode == "wrapped"
+        record = fixture.codex(
+            (10 if live else 20) + part, mode, received=10 if old and not live else 40
+        )
+        attrs = record["metadata"]
+        attrs.update(part=str(part), parts="2")
+        record["parent_metadata"] = attrs.copy()
+        doc = "codex-" + sha(attrs["turn"] + "/" + str(part))
+        record["document_id"] = (
+            "hermes-" + sha("codex-lab")[:32] + ":" + sha(doc) if live else doc
+        )
+        if live:
+            bank.attempts.extend(fixture.receipt(record, part))
+        bank.rows.append(record)
+
+
+LIVE = [(1, "wrapped"), (2, "wrapped")]
+IMPORTED = [(1, "import"), (2, "import")]
+
+
+def test_mixed_turn_does_not_promote_historical_part(tmp_path, monkeypatch):
+    bank = codex_bank(tmp_path, monkeypatch)
+    copies(bank, [IMPORTED[0], LIVE[1]], old=True)
+    bank.initialize()
+    assert bank.command("drafts")["historical_review"] == 1
+    pages = "".join(p.read_text() for p in (bank.state / "drafts").rglob("*.md"))
+    assert uid(12) in pages and uid(21) not in pages
+
+
+def test_changing_routes_does_not_split_completed_turn(tmp_path, monkeypatch):
+    bank = codex_bank(tmp_path, monkeypatch, live="document")
+    copies(bank, IMPORTED)
+    bank.initialize()
+    assert bank.command("drafts")["processed"] == 3
+    copies(bank, LIVE)
+    assert preview(bank)["review_sources"] == 0
+    result = bank.command("drafts")
+    assert result["processed"] == 0 and result["blocked"] >= 2
+
+
+def test_restored_frozen_part_holds_only_affected_turn(tmp_path, monkeypatch):
+    bank = codex_bank(tmp_path, monkeypatch)
+    copies(bank, IMPORTED)
+    ids = bank.identities()
+    bank.baseline([ids[0], ids[2]])
+    copies(bank, LIVE)
+    bank.initialize()
+    assert bank.command("drafts")["processed"] == 3
+    copies(bank, IMPORTED + LIVE)
+    bank.rows.append(row(33, 50))
+    assert preview(bank)["review_sources"] == 1
+    result = bank.command("drafts")
+    assert result["held"] == 1 and result["processed"] == 1 and result["staged"] == 3
+    assert bank.command("drafts")["processed"] == 0
+
+
+def test_campaign_alias_and_its_comparison_are_frozen(tmp_path, monkeypatch):
+    bank = codex_bank(tmp_path, monkeypatch)
+    copies(bank, LIVE)
+    bank.links.append((uid(90), [uid(11), uid(12)], 41))
+    bank.baseline(bank.identities())
+    copies(bank, IMPORTED + LIVE)
+    bank.initialize()
+    report = preview(bank)
+    assert report["duplicate_copies"] == 2
+    assert report["groups"]["frozen"] == 6 and report["review_sources"] == 0
+    assert bank.command("drafts")["processed"] == 0

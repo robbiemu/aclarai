@@ -470,6 +470,14 @@ def main() -> int:
         "rollback", help="reader only, undo approved edits"
     ).add_argument("approval")
     args = parser.parse_args()
+    if getattr(args, "recovery_preview", False):
+        from .sizing import MAX_MODEL
+
+        if isinstance(args.facts_per_batch, int) and args.facts_per_batch > MAX_MODEL:
+            parser.exit(
+                2,
+                f"--recovery-preview expects --facts-per-batch auto or 1–{MAX_MODEL}\n",
+            )
     try:
         if args.command == "doctor":
             import logging

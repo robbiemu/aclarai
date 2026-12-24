@@ -73,7 +73,21 @@ def preview(space) -> dict[str, object]:
     provider.verify_selection(space.data["coverage"])
     prior = {row["key"] for row in space.data["history"].values()}
     known = set(space.data["history"])
-    tasks = space._classify(provider, dict(work(inv)))
+    current_tasks = dict(work(inv))
+    if not current_tasks:
+        # The live planner preserves the existing checkpoint on an empty scan.
+        return {
+            "schema": 1,
+            "phase": "retry",
+            "reason": "empty_selection",
+            "current": False,
+            "retry_required": True,
+            "reasons": provider.counts,
+            "missing": len(space.data["missing"]),
+            "external_calls": 0,
+            "external_spend": 0,
+        }
+    tasks = space._classify(provider, current_tasks)
     space._inspect()
     active = space._active()
     fresh = {key for key, rid in space.data["active"].items() if rid not in known}

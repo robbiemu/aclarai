@@ -300,6 +300,14 @@ class IncrementalWorkspace(WorkspaceCycle[InventoryReader]):
                     "equivalent": proof.equivalent,
                     "ambiguous": proof.ambiguous,
                 }
+            if proof.turn_conflict:
+                # Do not split or replay a joined decision if a protected
+                # part reappears. Quarantine only that turn and its dependents.
+                row.update(state="hold", hold_reason="turn_conflict")
+                row.pop("intent", None)
+            elif proof.historical_id in self.p.jobs:
+                row.update(state="frozen")
+                row.pop("intent", None)
             if blocked and row["state"] in ("pending", "staged"):
                 self._parent_hold(row, [added[active[p]] for p in parents])
             if row["state"] != "hold":

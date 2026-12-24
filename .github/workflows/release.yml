@@ -82,7 +82,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           repository: robbiemu/aclarai-hindsight
-          ref: 5ba107ad0838199751674cd3dd68fa99b6f61aef
+          ref: 3830b8e5c02024e4a67875a5f57e558fa122a1ea
           path: inputs/aclarai-hindsight
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
