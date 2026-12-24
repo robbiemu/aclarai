@@ -184,6 +184,25 @@ class IncrementalWorkspace(WorkspaceCycle[InventoryReader]):
             key: self.data["history"][rid] for key, rid in self.data["active"].items()
         }
 
+    def _verified_comparison_intent(self, prior, evidence, payload) -> bool:
+        """Check an interrupted comparison in place without making it active."""
+        if (
+            prior["state"] != "pending"
+            or prior.get("renderer") != DRAFT_RENDERER
+            or "receipt" in prior
+            or "hold_reason" in prior
+            or prior.get("joined_evidence") != evidence
+        ):
+            return False
+        try:
+            location, receipt = drafts.inspect_intent(
+                self.state, prior["key"], prior["rev"], prior["intent"]
+            )
+            drafts.verify_legacy(location, prior["key"], prior["rev"], receipt, payload)
+        except (ValueError, KeyError, OSError, TypeError):
+            return False
+        return True
+
     def _comparison_aliases(
         self, proof, payload, evidence, old, rows
     ) -> tuple[set[str], bool]:
@@ -191,7 +210,6 @@ class IncrementalWorkspace(WorkspaceCycle[InventoryReader]):
 
         def unrendered(record) -> bool:
             return record["state"] == "hold" and not {
-                "joined_evidence",
                 "receipt",
                 "intent",
                 "renderer",
@@ -200,6 +218,7 @@ class IncrementalWorkspace(WorkspaceCycle[InventoryReader]):
 
         states = set()
         legacy_hold = staged = False
+        intent_hold = completed_intent = False
         for prior in rows:
             if prior is old:
                 continue
@@ -213,16 +232,26 @@ class IncrementalWorkspace(WorkspaceCycle[InventoryReader]):
                 # A withheld remapping never owned a rendering. The original
                 # aliases still enforce their own receipts and freezes.
                 continue
-            if (
-                prior["key"] == proof.key
-                and prior["parents"] == list(proof.dependencies)
-                and "intent" not in prior
+            if prior["key"] == proof.key and prior["parents"] == list(
+                proof.dependencies
             ):
-                if unrendered(prior):
-                    # Several edits may have produced identical pre-render
-                    # holds before upgrade. Require a proven staged original.
-                    legacy_hold = True
+                if "intent" in prior:
+                    # A notification can interrupt the final recheck. Only
+                    # identical verified inputs may proceed to fresh delivery.
+                    if self._verified_comparison_intent(prior, evidence, payload):
+                        completed_intent = True
+                    else:
+                        states.add("hold")
                     continue
+                if unrendered(prior):
+                    # Multiple edits can leave several pre-render holds.
+                    # Require proof appropriate to the checkpoint generation.
+                    if "joined_evidence" not in prior:
+                        legacy_hold = True
+                        continue
+                    if prior["joined_evidence"] == evidence:
+                        intent_hold = True
+                        continue
                 if state == "staged" and "joined_evidence" not in prior:
                     # Earlier candidates did not persist the input digest
                     # separately. Prove the binding from the private receipt.
@@ -244,12 +273,19 @@ class IncrementalWorkspace(WorkspaceCycle[InventoryReader]):
                     if state == "hold" and prior.get("hold_reason") == "joined_parent":
                         continue
             states.add(state)
-        # The previous candidate could block an unchanged citation set before
-        # rendering because a sibling changed. Never retry a receipt, a marked
-        # denial or an interrupted render through this compatibility path.
-        if legacy_hold and not staged:
+        # Earlier candidates could hold the replacement before rendering.
+        # Reconsider only those unrendered holds with a proven predecessor.
+        if (legacy_hold and not staged) or (intent_hold and not completed_intent):
             states.add("hold")
-        return states, bool(staged and old and unrendered(old))
+        retry = bool(
+            old
+            and unrendered(old)
+            and (
+                (staged and "joined_evidence" not in old)
+                or (completed_intent and old.get("joined_evidence") == evidence)
+            )
+        )
+        return states, retry
 
     def _classify(self, provider, tasks) -> dict[str, _Payload]:
         """Plan direct sources first, then their immediate dependency revisions."""
@@ -400,11 +436,15 @@ class IncrementalWorkspace(WorkspaceCycle[InventoryReader]):
                 # Do not split or replay a joined decision if a protected
                 # part reappears. Quarantine only that turn and its dependents.
                 row["state"] = "hold"
+                # A legacy conflict has no member identity. Even the same
+                # winning revision can have a different set of aliases now.
+                # Keep the unresolved marker alongside any newly proven jobs.
+                if row.get("hold_reason") != "turn_conflict":
+                    row["hold_reason"] = (
+                        "turn_campaign" if proof.campaign_members else "turn_route"
+                    )
                 if proof.campaign_members:
-                    row["hold_reason"] = "turn_campaign"
                     row["campaign_members"] = [list(g) for g in proof.campaign_members]
-                elif row.get("hold_reason") != "turn_conflict":
-                    row["hold_reason"] = "turn_route"
                 row.pop("intent", None)
             elif (
                 proof.historical_id in self.p.jobs
