@@ -83,9 +83,13 @@ class GroupCache:
         atomic_file(self.path.parent, self.path, new, self.raw)
         self.raw = new
 
-    def combine(self, reason, scope, evidence, groups) -> tuple[Page, ...]:
+    def combine(
+        self, reason, scope, evidence, groups, *, correction_scopes=None
+    ) -> tuple[Page, ...]:
         """Reuse the last higher tiers only for byte-equivalent verified inputs."""
         key = fingerprint([COMBINED_VERSION, PROCESSING, scope, evidence, groups])
+        if correction_scopes:
+            key = fingerprint(["joined-corrections-v1", key, correction_scopes])
         path = self.root.parent / "combined.json"
         limit = 64 * 1024**2
         old = None
@@ -97,7 +101,10 @@ class GroupCache:
                 cached: tuple[Page, ...] = from_dict(tuple[Page, ...], record["pages"])
                 return cached
             old = canonical(record)
-        pages: tuple[Page, ...] = reason.consolidate_references(evidence, groups)
+        options = {"correction_scopes": correction_scopes} if correction_scopes else {}
+        pages: tuple[Page, ...] = reason.consolidate_references(
+            evidence, groups, **options
+        )
         content = canonical(
             {"key": key, "pages": pages, "checksum": fingerprint([key, pages])}
         )

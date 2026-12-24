@@ -9,9 +9,9 @@ requires-python = ">=3.11"
 description = "Service for running scheduled background tasks."
 dependencies = [
     "aclarai-neo4j==0.4.0",
-    "aclarai-editor==0.4.2",
+    "aclarai-editor==0.4.3",
     "aclarai-obsidian==0.5.1",
-    "aclarai-reasoning[clustering]==0.4.2",
+    "aclarai-reasoning[clustering]==0.4.3",
     "aclarai-shared",
     "numpy>=1.26",
     "apscheduler>=3.10.0",

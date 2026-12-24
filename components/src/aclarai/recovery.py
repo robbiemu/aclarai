@@ -1,6 +1,6 @@
 """Aggregate-only rehearsal of screened discovery. No delivery or campaign writes."""
 
-from collections import Counter
+from collections import Counter, defaultdict
 from math import ceil
 
 from . import api_policy, budget
@@ -8,15 +8,25 @@ from .sizing import Sizing
 from .workflow import Held, fingerprint, work
 
 
-def _estimate(sources, target) -> dict[str, object]:
+def _estimate(sources, target, correction_scopes) -> dict[str, object]:
     """Use the paid adapter's split and prompt limits without opening a ledger.
 
     This is a what-if estimate before any egress authorization. Never infer
     that a historical or newly admitted group may be sent to a model.
     """
-    calls = likely = reserved = omitted = 0
+    calls = likely = reserved = omitted = documents = 0
     for records in sources:
-        chunks = list(budget._chunks(records, target))
+        # A joined reading is a single correction boundary. The ordinary
+        # budget planner still starts a new request at each physical source.
+        by_document = defaultdict(list)
+        for e in records:
+            by_document[e.ref.source_id].append(e)
+        documents += len(by_document)
+        chunks = [
+            chunk
+            for rows in by_document.values()
+            for chunk in budget._chunks(tuple(rows), target)
+        ]
         if (
             not chunks
             or sum(map(len, chunks)) != len(records)
@@ -25,7 +35,7 @@ def _estimate(sources, target) -> dict[str, object]:
                 for e in records
                 for field in (e.text, e.conditions)
             )
-            or budget.requires_correction(records)
+            or budget.requires_correction(records, correction_scopes=correction_scopes)
         ):
             omitted += 1
             continue
@@ -43,6 +53,9 @@ def _estimate(sources, target) -> dict[str, object]:
             reserved += api_policy.reserve_cost(prompt)
     return {
         "model": api_policy.MODEL,
+        "grouping": "physical_document",
+        "documents": documents,
+        "maximum_applies_to": "priced_requests_only",
         "facts_per_batch": target,
         "calls": calls,
         "unpriced_sources": omitted,
@@ -105,7 +118,7 @@ def preview(space) -> dict[str, object]:
     target = Sizing(
         space.state, api_policy.MODEL, override=space.facts_per_batch, effort="none"
     ).target
-    price = _estimate(direct, target)
+    price = _estimate(direct, target, space.correction_scopes)
     if (
         space.stop.exists()
         or checked_handoff(p.path, space.state).identity != p.identity

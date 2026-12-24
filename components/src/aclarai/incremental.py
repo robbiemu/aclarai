@@ -82,6 +82,7 @@ class IncrementalWorkspace(WorkspaceCycle[InventoryReader]):
         self.journal = JournalStore(profile.scope, self.state)
         self.reason = component("reasoning", "originals", "synthesize")
         self.prepared: dict[str, str] = {}
+        self.correction_scopes: dict[str, str] = {}
         self.dirty = False
         self.facts_per_batch: int | str | None = None
         self.render_policy: str | None = None
@@ -211,12 +212,19 @@ class IncrementalWorkspace(WorkspaceCycle[InventoryReader]):
             if observation in previous_support:
                 supports[observation] = previous_support[observation]
         actions = {}
+        self.correction_scopes.clear()
         for proof, payload in provider.synthesis_groups(
             tasks.values(), self.p.jobs, history
         ):
             if proof.key in actions:
                 raise Held("ambiguous source")
             actions[proof.key] = (proof, payload)
+            if proof.joined:
+                # Only the verified direct group defines a common scope. A
+                # comparison and the enclosing session never join sources.
+                self.correction_scopes.update(
+                    (e.ref.source_id, proof.key) for e in payload
+                )
         for key, (proof, payload) in sorted(
             actions.items(), key=lambda pair: bool(pair[1][0].dependencies)
         ):
@@ -303,9 +311,19 @@ class IncrementalWorkspace(WorkspaceCycle[InventoryReader]):
             if proof.turn_conflict:
                 # Do not split or replay a joined decision if a protected
                 # part reappears. Quarantine only that turn and its dependents.
-                row.update(state="hold", hold_reason="turn_conflict")
+                row["state"] = "hold"
+                if proof.campaign_members:
+                    row["hold_reason"] = "turn_campaign"
+                    row["campaign_members"] = [list(g) for g in proof.campaign_members]
+                elif row.get("hold_reason") != "turn_conflict":
+                    row["hold_reason"] = "turn_route"
                 row.pop("intent", None)
-            elif proof.historical_id in self.p.jobs:
+            elif (
+                proof.historical_id in self.p.jobs
+                or "frozen" in aliases[proof.equivalent]
+            ):
+                # A staged revision can predate the first sighting of a
+                # matching campaign alias, including a joint observation.
                 row.update(state="frozen")
                 row.pop("intent", None)
             if blocked and row["state"] in ("pending", "staged"):
@@ -443,6 +461,7 @@ class IncrementalWorkspace(WorkspaceCycle[InventoryReader]):
             run,
             sizing=self.sizing,
             screened=True,
+            correction_scopes=self.correction_scopes,
             interrupt=self.interrupt,
             skip=skip,
             recover=recover,

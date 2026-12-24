@@ -2,7 +2,7 @@
 
 ## Choose the matching 0.6.3 installation
 
-Use a fresh environment and the [verified kit](../release/OFFLINE.md). The 0.6.3 client uses aclarai-obsidian 0.5.1. The Hindsight reader and administrator extension move to 0.6.3. Reasoning and editor stay at 0.4.2. Contracts, import, Neo4j and Claimify stay at 0.4.0. All use contract API 1. The two earlier 0.3.0 builds had different uses. Identify your workspace by its profile and files before switching.
+Use a fresh environment and the [verified kit](../release/OFFLINE.md). The 0.6.3 client uses aclarai-obsidian 0.5.1. The Hindsight reader and administrator extension move to 0.6.3. Reasoning and Editor move to 0.4.3. Contracts, import, Neo4j and Claimify stay at 0.4.0. All use contract API 1. The two earlier 0.3.0 builds had different uses. Identify your workspace by its profile and files before switching.
 
 | Earlier use | Kit file | Workspace action |
 | --- | --- | --- |
@@ -16,6 +16,10 @@ Hindsight moved out of the default installation. An explicit reader profile with
 ## Coming from 0.6.2
 
 Stop screened workers and back up the complete private workspace and vault receipts. Upgrade the client, reader and administrator extension together. Screened inventory schema 2 checks session-wide numbering for Hermes backfill. The existing policy fingerprint and handoff paths remain valid. Skip initialization. Start the reader, run [the recovery preview](../components/SYNC.md#preview-historical-recovery) and compare new historical groups with frozen work before restarting the listener. A policy change needs a separate enrollment. For rollback restore the matching packages and backup together, preserving all actual billing records.
+
+### Upgrading an earlier 0.6.3 candidate
+
+Use the same coordinated upgrade. The first sync refreshes combined views for joined turns using the verified original citations. Keep the original private drafts and receipts. A verified historical match survives the loss of an alternate and edits to other parts. A checkpoint from an early candidate may contain a turn conflict without the identity of its protected part. That turn stays withheld until the campaign match can be identified again. Review any historical overlap if the earlier candidate never recorded the conflict.
 
 ## Coming from 0.6.1
 

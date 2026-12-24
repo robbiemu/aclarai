@@ -2,6 +2,7 @@
 
 ## 0.6.3 · Source grouping and recovery preview
 
+- Keep campaign matches attached to equivalent copies and affected part revisions. Carry corrections across joined parts into dependent comparisons, retaining original citations and private receipts. Price hypothetical requests by physical document.
 - Verify historical Hermes parts across turns in a session. Preserve Codex turn checks, individual document citations and frozen campaign decisions.
 - Support named source rules in the screened Hindsight policy. Document synthesis remains the default. Multipart turns can be joined explicitly.
 - Run `incremental --recovery-preview` to compare two live screened reads with the private checkpoint and estimate new source costs without publishing or sending model requests.

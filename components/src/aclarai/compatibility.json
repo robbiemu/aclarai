@@ -29,8 +29,8 @@
     "aclarai-reasoning": {
       "repo": "aclarai-reasoning",
       "path": ".",
-      "version": "0.4.2",
-      "tag": "v0.4.2",
+      "version": "0.4.3",
+      "tag": "v0.4.3",
       "module": "aclarai_reasoning",
       "callables": [
         "synthesize",
@@ -116,8 +116,8 @@
     "aclarai-editor": {
       "repo": "aclarai-editor",
       "path": ".",
-      "version": "0.4.2",
-      "tag": "v0.4.2",
+      "version": "0.4.3",
+      "tag": "v0.4.3",
       "module": "aclarai_editor",
       "callables": [
         "plan_edits"
