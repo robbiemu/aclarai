@@ -24,6 +24,7 @@ from .workflow import (
     InventoryReader,
     WorkspaceCycle,
     _Payload,
+    check_workspace_lock,
     fingerprint,
     token,
 )
@@ -41,7 +42,7 @@ def exclusive(root):
     flags = os.O_CREAT | os.O_RDWR | os.O_NONBLOCK | os.O_NOFOLLOW
     with os.fdopen(os.open(root / "lock", flags, 0o600), "r+b") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        drafts.private_file(root / "lock", 0)
+        check_workspace_lock(root / "lock", lock.fileno())
         yield
 
 
@@ -432,6 +433,7 @@ class IncrementalWorkspace(WorkspaceCycle[InventoryReader]):
             self.state,
             run,
             sizing=self.sizing,
+            screened=True,
             interrupt=self.interrupt,
             skip=skip,
             recover=recover,

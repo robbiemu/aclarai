@@ -66,15 +66,20 @@ def assisted_pages(space, key, payload, local, reading) -> tuple[Page, ...]:
 
 
 def local_chunk(
-    key, rows: tuple[Evidence, ...], offset, target
+    key, rows: tuple[Evidence, ...], offset, target, *, screened: bool
 ) -> tuple[Evidence, ...]:
     chunk = rows[offset : offset + target]
+    # Screened tag eligibility belongs to the fact, regardless of its
+    # neighbours. Ordinary native records can carry large unused metadata.
+    if screened and any(
+        len(canonical(e.tags).encode()) > drafts.MAX_INPUT // 2 for e in chunk
+    ):
+        raise Held("oversized renderer tags")
     while len(canonical([key, chunk]).encode()) > drafts.MAX_INPUT:
-        # Keep the metadata guard even when the text is small.
-        if len(chunk) == 1 or any(
-            len(canonical(e.tags).encode()) > drafts.MAX_INPUT // 2 for e in chunk
-        ):
-            raise Held("oversized renderer input")
+        if len(chunk) == 1:
+            if screened:
+                raise Held("oversized renderer input")
+            break
         chunk = chunk[: len(chunk) // 2]
     return chunk
 
@@ -119,10 +124,12 @@ class Rotation:
         skip=(),
         versions=None,
         sizing=None,
+        screened=False,
         recover=(),
     ):
         self.path = state / "batches.json"
         self.sizing = sizing or Sizing(state, override=override)
+        self.screened = screened
         self.interrupt = interrupt
         self.interrupted = False
         self.raw = None
@@ -181,6 +188,12 @@ class Rotation:
             self.finished = None
             yield self.waiting.popleft()
 
+    def pause(self, key) -> None:
+        # The loop fetched this key but did no work. Keep it ahead of
+        # later arrivals even when every document fits into a single turn.
+        self.waiting.appendleft(key)
+        self.save()
+
     def save(self):
         data = {
             "schema": 1,
@@ -217,7 +230,9 @@ class Rotation:
         if offset == len(rows):
             # Recover after the last checkpoint but before delivery.
             return rows
-        return local_chunk(key, rows, offset, self.sizing.target)
+        return local_chunk(
+            key, rows, offset, self.sizing.target, screened=self.screened
+        )
 
     def advance(self, key, chunk, synthesize) -> bool:
         """Perform one bounded operation. A completed group can now be staged."""

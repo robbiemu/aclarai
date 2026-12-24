@@ -104,6 +104,24 @@ class Held(ValueError):
     """An incomplete read cannot authorize a destructive inference."""
 
 
+def check_workspace_lock(path: Path, fd: int) -> None:
+    """Tighten only a verified, empty lock created by an older workspace."""
+    info = os.fstat(fd)
+    if (
+        not stat.S_ISREG(info.st_mode)
+        or info.st_nlink != 1
+        or info.st_uid != os.getuid()
+        or info.st_size
+        or not os.path.samestat(info, path.lstat())
+    ):
+        raise Held("unsafe workspace lock")
+    mode = stat.S_IMODE(info.st_mode)
+    if mode in (0o640, 0o644):
+        os.fchmod(fd, 0o600)
+    elif mode != 0o600:
+        raise Held("unsafe workspace lock permissions")
+
+
 def fingerprint(data: object) -> str:
     value: str = digest(canonical(data))
     return value
@@ -420,6 +438,8 @@ class WorkspaceCycle(Protocol[_Reader]):
             run.started = time.monotonic()
             for key in run.rotation if run.rotation is not None else run.queue:
                 if attempts >= batch or self.stop.exists() or self._expired(run):
+                    if run.rotation is not None:
+                        run.rotation.pause(key)
                     break
                 if not self._ready(run, key):
                     continue
@@ -483,6 +503,7 @@ class Workspace(WorkspaceCycle[Knowledge]):
         self.lock = os.fdopen(os.open(self.state / "lock", flags, 0o600), "r+b")
         try:
             fcntl.flock(self.lock, fcntl.LOCK_EX)
+            check_workspace_lock(self.state / "lock", self.lock.fileno())
             self.data = self.read()
             check_scratch(self.p, bind=True)
             self.pub = Publisher(

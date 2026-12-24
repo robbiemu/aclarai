@@ -116,7 +116,7 @@ One worker takes a turn per ready document. Unfinished documents return behind t
 
 For example, fix the turn size at 24. A has 100 facts and B arrives with 60 during A’s second turn. The worker processes A24, A24, B24, A24, B24, A24, B12 and A4. B is complete after its third turn. Drafts and the combined view still require the usual final source and receipt checks.
 
-The local default starts at 24 facts. After five full turns, steady performance can raise the recommendation. Failures, slow runs or a drop in throughput can lower it. `--facts-per-batch 12` sets a fixed target of 12 and `--facts-per-batch auto` selects the learned value. Allowed local targets are 1–128. A byte limit can shorten a turn.
+The local default starts at 24 facts. After five full turns, steady performance can raise the recommendation. Failures, slow runs or a drop in throughput can lower it. `--facts-per-batch 12` sets a fixed target of 12 and `--facts-per-batch auto` selects the learned value. Allowed local targets are 1–128. A byte limit can shorten a turn. Screened drafts allow up to 64 KiB of serialized tags on each fact and 128 KiB of input per turn. Ordinary sync can still process a single native record with larger metadata.
 
 For a persistent override, place an owner-only `batch-policy.json` (0600) in the profile’s private state directory after initialization. Each entry can be an integer or `"auto"`.
 
