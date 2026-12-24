@@ -13,6 +13,7 @@ from aclarai_obsidian import (
     digest,
     render_updates,
 )
+from aclarai_reasoning.frames import disputed_result
 
 from . import drafts
 from .batches import Readings, Rotation, assisted_pages
@@ -256,6 +257,28 @@ class ScreenedUpdates(IncrementalWorkspace):
                 pages = self.cache.read(self.views[key])
             yield payload, pages
 
+    def _frozen_corrections(self, run) -> tuple[Evidence, ...]:
+        """Give staged observations just the relevant frozen correction support."""
+        active = self._active()
+        parents = {
+            parent
+            for row in active.values()
+            if row["state"] == "staged"
+            for parent in row["parents"]
+            if active[parent]["state"] == "frozen"
+        }
+        support = []
+        for parent in sorted(parents):
+            # Match consolidation's first correction in original evidence order.
+            correction = min(
+                (e for e in run.tasks[parent] if disputed_result(e.text, e.conditions)),
+                key=lambda e: e.ref.unit_id,
+                default=None,
+            )
+            if correction is not None:
+                support.append(correction)
+        return tuple(support)
+
     def _finish(self, run, provider) -> dict[str, object]:
         if run.rotation.interrupted:
             # Re-scan immediately. Pending intents are private until rechecked.
@@ -290,6 +313,9 @@ class ScreenedUpdates(IncrementalWorkspace):
         if summary["pending"]:
             return self.session.catching_up(summary)
 
+        support = self._frozen_corrections(run)
+        extra_refs = tuple(e.ref for e in support)
+
         def verify():
             self.session.check()
             if self._version(self._stable(provider)) != run.version:
@@ -297,6 +323,8 @@ class ScreenedUpdates(IncrementalWorkspace):
             provider.verify_selection(self.data["coverage"])
             if checked_handoff(self.p.path, self.state).identity != self.p.identity:
                 raise Held("screened profile changed")
+            if extra_refs and not self._verified(provider, extra_refs):
+                raise Held("expired correction citations")
             for key, row in self._active().items():
                 if row["state"] == "staged":
                     drafts.inspect(self.state, key, row["rev"], row["receipt"])
@@ -306,7 +334,7 @@ class ScreenedUpdates(IncrementalWorkspace):
                         raise Held("expired draft citations")
             self.session.check()
 
-        pages, kinds = _assemble(self, self._checked_groups(run))
+        pages, kinds = _assemble(self, self._checked_groups(run), support)
         return self.session.finish(run.version, pages, kinds, summary, verify)
 
     def _retry(self, err):

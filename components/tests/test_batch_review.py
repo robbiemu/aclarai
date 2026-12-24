@@ -16,7 +16,7 @@ from aclarai import budget, group_cache, sync_library, workflow
 from aclarai.workflow import Held, Workspace
 from aclarai_contracts import Inventory
 from test_batches import document
-from test_incremental import Snapshot, private, uid
+from test_incremental import Bank, Snapshot, private, uid
 from test_independent_budget import complete
 from test_independent_workflow import SCOPE, TRIAL, Reader, record
 from test_reviewed_delivery import _campaign
@@ -703,3 +703,36 @@ def test_joint_observation_cannot_restore_a_retracted_benefit(
     assert len(joint) == 1
     assert "The evidence favors" not in joint[0]
     assert len(json.loads(joint[0].split("\ncitations: ", 1)[1].splitlines()[0])) == 3
+
+
+@pytest.mark.parametrize("size", [1, 24])
+def test_frozen_correction_qualifies_only_its_staged_comparison(
+    tmp_path, monkeypatch, size
+):
+    # Enroll the complete first source as historical before the initial scan.
+    with monkeypatch.context() as setup:
+        setup.setattr(Bank, "initialize", lambda _bank: None)
+        demo = Demo(tmp_path, monkeypatch, screened=True)
+    _retraction(demo, monkeypatch, 3, with_observation=True)
+    bank = demo.bank
+    bank.rows = document(500, 3, 10) + document(700, 1, 41)
+    bank.baseline([bank.identities()[0]])
+    bank.initialize()
+    state = demo.enable(facts_per_batch=size)
+    assert state["frozen"] == 1 and state["groups"] == 2
+    assert demo.run(cycles=1)["processed"] == 0
+    text = demo.text()
+    assert "The reported benefit of adaptive retries" not in text
+    assert "A correction changes" in text
+    assert uid(502) in text and uid(501) not in text
+    assert "Fixed retries" not in text
+
+    # Even if the combined view is cached, the extra citation must resolve again.
+    original = sync_library.ScreenedUpdates._verified
+
+    def stale(provider, refs):
+        return all(ref.unit_id != uid(502) for ref in refs) and original(provider, refs)
+
+    monkeypatch.setattr(sync_library.ScreenedUpdates, "_verified", staticmethod(stale))
+    with pytest.raises(Held):
+        demo.once(run=True)
