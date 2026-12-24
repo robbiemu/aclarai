@@ -8,7 +8,7 @@ from .sizing import Sizing
 from .workflow import Held, fingerprint, work
 
 
-def _estimate(sources, target):
+def _estimate(sources, target) -> dict[str, object]:
     """Use the paid adapter's split and prompt limits without opening a ledger.
 
     This is a what-if estimate before any egress authorization. Never infer
