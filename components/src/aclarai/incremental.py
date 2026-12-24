@@ -211,8 +211,9 @@ class IncrementalWorkspace(WorkspaceCycle[InventoryReader]):
             if observation in previous_support:
                 supports[observation] = previous_support[observation]
         actions = {}
-        for payload in tasks.values():
-            proof = provider.proof(payload)
+        for proof, payload in provider.synthesis_groups(
+            tasks.values(), self.p.jobs, history
+        ):
             if proof.key in actions:
                 raise Held("ambiguous source")
             actions[proof.key] = (proof, payload)
@@ -737,6 +738,12 @@ def execute(args) -> dict[str, object]:
                 if args.initialize:
                     return space.initialize()
                 space.data = space.read()
+                if getattr(args, "recovery_preview", False):
+                    from .recovery import preview
+
+                    if space.stop.exists():
+                        raise Held("stopped")
+                    return preview(space)
                 if args.status or space.stop.exists():
                     return {
                         **space.status(),

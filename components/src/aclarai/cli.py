@@ -374,6 +374,11 @@ def main() -> int:
         "--status", action="store_true", help="report local aggregate status only"
     )
     mode.add_argument(
+        "--recovery-preview",
+        action="store_true",
+        help="rehearse screened discovery and estimate new source costs without writing or dispatching",
+    )
+    mode.add_argument(
         "--mode",
         choices=("track", "drafts"),
         help="track changes or also stage private drafts",

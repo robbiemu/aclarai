@@ -6,7 +6,23 @@ Open **`Aclarai Updates/Aclarai-Updates.md`** in Obsidian. Subjects give the ove
 
 ## Upgrade a screened installation
 
-Stop all screened listeners and workers before upgrading the screening server. Take a cold backup of the profiles, private workspaces, checkpoints, receipts and managed files. Upgrade the administrator extension and every matching client and reader to 0.6.2. Restart processing only after both sides are upgraded. An older client can permanently hold a large document admitted by the new server. Upgrading the client later preserves that hold.
+Stop all screened listeners and workers before upgrading the screening server. Take a cold backup of the profiles, private workspaces, checkpoints, receipts and managed files. Upgrade the administrator extension and every matching client and reader to 0.6.3. Restart processing only after both sides are upgraded. An older client can permanently hold a large document admitted by the new server. Upgrading the client later preserves that hold.
+
+## Preview historical recovery
+
+After both sides have been upgraded, keep the listener stopped and use the original profile. Run the preview before the next tracking pass so newly selected groups are still distinguishable from checkpointed ones.
+
+```sh
+aclarai --profile "$PROFILE" incremental --recovery-preview
+```
+
+This command uses the workspace lock and two matching online screened inventories. It reads no vault content. It leaves the checkpoint, drafts, approvals and billing ledger unchanged. A subsequent production pass repeats screening and records its own decisions. A preview grants no authority to publish or spend.
+
+- `newly_selected` counts previously unseen group keys by decision. `frozen` includes original attempts with unknown outcomes. `historical` still needs review. A pending group can enter ordinary local processing on the next approved pass.
+- `checkpoint_reused` identifies previously known revisions. `changed_revisions` counts new revisions under known keys. `duplicate_copies` counts physical aliases joined by the reader. Independent occurrences with identical prose keep their own citations.
+- `review_sources` and `review_facts` count new historical or pending direct sources. `source_cost_scenario` uses the local model pricing table, prompt limits and batch policy to estimate hypothetical processing of those sources before approval. It excludes comparisons, old rejections and frozen attempts. Unpriced inputs are counted separately. The estimate confers no egress permission. The ordinary paid workflow still needs explicit eligibility tags, a separate manifest and canary review. Screened sync never sends a model request.
+
+The [administrator policy](https://github.com/robbiemu/aclarai-hindsight/blob/main/server/README.md#source-grouping) can match user-named rules to verified producer metadata. Codex verifies turn completeness. Bounded Hermes imports verify session completeness even when parts span turns. Native Hermes writes remain independent. The default keeps one synthesis per document. An explicit turn synthesis rule can combine new multipart turns. File-based chat exports retain their existing conversation parser.
 
 ## Choose what to publish
 
@@ -56,7 +72,7 @@ aclarai --profile "$PROFILE" sync --vault "$VAULT" --run
 
 ### If aclarai reports a changed folder on macOS
 
-iCloud Drive can mark new files as tracked after publication. Versions before 0.6.1 could then stop even when every file was intact. Keep the files downloaded locally. Stop the previous listener, install the 0.6.2 Hindsight profile and repeat the same command using your original workspace, vault and receipts. The offline kit includes `docs/migration.md`. If macOS asks for iCloud Drive access, grant it only to the process you chose to run the publisher. The background process can need its own permission.
+iCloud Drive can mark new files as tracked after publication. Versions before 0.6.1 could then stop even when every file was intact. Keep the files downloaded locally. Stop the previous listener, install the 0.6.3 Hindsight profile and repeat the same command using your original workspace, vault and receipts. The offline kit includes `docs/migration.md`. If macOS asks for iCloud Drive access, grant it only to the process you chose to run the publisher. The background process can need its own permission.
 
 A real edit, a file added to the managed folder or a missing receipt still blocks updates. Preserve those files before recovery. Avoid editing or syncing the same folder from another device during a refresh.
 
@@ -140,7 +156,7 @@ Screened private drafts have a combined limit of 1 MiB per group, including head
 
 ### Which commands use fact turns
 
-| Workflow | Unit of work in 0.6.2 |
+| Workflow | Unit of work in 0.6.3 |
 | --- | --- |
 | Hindsight `sync`, including screened updates and reviewed campaigns | New local analysis uses fact turns. The client replays approved responses within their original request boundaries. |
 | `incremental --mode drafts` | New private analysis uses fact turns. Tracking alone does no synthesis. |

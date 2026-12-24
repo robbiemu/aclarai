@@ -1,10 +1,10 @@
-# aclarai 0.6.2
+# aclarai 0.6.3
 
 Turn exported AI conversations into a Markdown vault. Read a project summary, see how concepts fit together under a subject and trace each point to the original speaker. Import later exports to update the same collection. The default workflow runs locally without a model, database, account or memory service.
 
 ## Start with a local export
 
-Use standard CPython 3.11–3.14 on macOS or Linux. Work outside any vault, on a local filesystem with private permissions, hard links and atomic directory swaps. Obsidian is optional. For this beta candidate, verify the SHA-256 of `aclarai-0.6.2-offline.zip` against a trusted build record before extracting it. From the extracted kit, run the following commands.
+Use standard CPython 3.11–3.14 on macOS or Linux. Work outside any vault, on a local filesystem with private permissions, hard links and atomic directory swaps. Obsidian is optional. For this beta candidate, verify the SHA-256 of `aclarai-0.6.3-offline.zip` against a trusted build record before extracting it. From the extracted kit, run the following commands.
 
 ```sh
 python3 -I -B verify.py
@@ -40,14 +40,14 @@ Import prepares summaries (Tier 2), then concept and subject pages (Tier 3) wher
 
 ## Choose optional features
 
-Install **one** requirements file in place of `default.txt` in the kit instructions. The corresponding pip extras below apply to the matching 0.6.2 wheel set. Keep each workspace on one source. Installing extra packages leaves `aclarai init` in local chat mode.
+Install **one** requirements file in place of `default.txt` in the kit instructions. The corresponding pip extras below apply to the matching 0.6.3 wheel set. Keep each workspace on one source. Installing extra packages leaves `aclarai init` in local chat mode.
 
 | Kit file | Matching package | Additional use |
 | --- | --- | --- |
-| `hindsight.txt` | `aclarai[hindsight]==0.6.2` | Read an existing authorized memory bank |
-| `neo4j.txt` | `aclarai[neo4j]==0.6.2` | Read an initialized graph partition |
-| `extraction.txt` | `aclarai[extraction]==0.6.2` | Extract candidates through the Python API |
-| `full.txt` | `aclarai[full]==0.6.2` | All three client features |
+| `hindsight.txt` | `aclarai[hindsight]==0.6.3` | Read an existing authorized memory bank |
+| `neo4j.txt` | `aclarai[neo4j]==0.6.3` | Read an initialized graph partition |
+| `extraction.txt` | `aclarai[extraction]==0.6.3` | Extract candidates through the Python API |
+| `full.txt` | `aclarai[full]==0.6.3` | All three client features |
 
 The optional Python function `aclarai.raw.import_source` returns a document with source spans for raw graph inputs. Install extraction and inject an explicit completion configuration for candidates. A supplied model may transmit data or incur charges. See [Claimify](https://github.com/robbiemu/aclarai_claimify). No graph writes or model calls run automatically. Existing memory bypasses extraction. Optimization and server administration are separate.
 

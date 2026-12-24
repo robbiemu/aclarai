@@ -1,5 +1,11 @@
 # aclarai changelog
 
+## 0.6.3 · Source grouping and recovery preview
+
+- Verify historical Hermes parts across turns in a session. Preserve Codex turn checks, individual document citations and frozen campaign decisions.
+- Support named source rules in the screened Hindsight policy. Document synthesis remains the default. Multipart turns can be joined explicitly.
+- Run `incremental --recovery-preview` to compare two live screened reads with the private checkpoint and estimate new source costs without publishing or sending model requests.
+
 ## 0.6.2 · Resume long Hindsight documents
 
 - Screen whole sources with the 0.6.2 reader and server extension. Process eligible facts in turns and save unfinished analysis privately. Combine the verified facts across turns so a split preserves concepts, corrections, citations and links. Reuse existing verified drafts and receipts.
