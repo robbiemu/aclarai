@@ -21,7 +21,7 @@ Keep the same state directory, profile and destination. Skip initialization. Ins
 
 Retain the whole private state, including outstanding campaign reservations. An old estimate still uses its original request set. A changed plan can replace an unused estimate and needs fresh approval. Once any request is reserved, keep the original plan and reconcile it before considering other work. To roll back, stop the worker and restore the matching cold backup and packages together. Never roll back a spending ledger past an actual request.
 
-The first verified sync rebuilds the combined view even if the evidence is unchanged. A retraction in the evidence conditions now qualifies both the subject and the concept. The refresh can change the published pages with zero source groups processed.
+The first verified sync rebuilds the combined view even if the evidence is unchanged. A retraction in the evidence conditions now qualifies both the subject and the concept. If a joint observation cited only the original result, the updated comparison also cites the correcting record. The private draft keeps its original support. The refresh can change the published pages with zero source groups processed.
 
 ### Workspaces that ran a 0.6.2 preview
 

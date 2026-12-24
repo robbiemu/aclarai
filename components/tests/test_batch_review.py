@@ -20,7 +20,7 @@ from test_incremental import Snapshot, private, uid
 from test_independent_budget import complete
 from test_independent_workflow import SCOPE, TRIAL, Reader, record
 from test_reviewed_delivery import _campaign
-from test_sync import A, Demo, forbidden
+from test_sync import A, B, Demo, forbidden
 
 
 @pytest.fixture(autouse=True)
@@ -347,8 +347,6 @@ def test_arriving_singletons_cannot_overtake_an_unserved_document(
 
 
 def test_ordinary_sync_accepts_oversized_native_metadata(tmp_path, monkeypatch):
-    from test_sync import B
-
     demo = Demo(tmp_path, monkeypatch)
     demo.enable()
     data = {"hindsight": {"metadata": {"context": "q" * 131072}}}
@@ -519,7 +517,7 @@ def test_overlapping_estimates_cannot_replace_a_newer_split(tmp_path, monkeypatc
     }
 
 
-def _retraction(demo, monkeypatch, count):
+def _retraction(demo, monkeypatch, count, *, with_observation=False):
     reason = "The reported improvement was retracted after calibration."
     tail = "The trial ran for 30 minutes."
     rows = tuple(
@@ -531,11 +529,27 @@ def _retraction(demo, monkeypatch, count):
         for i in range(1, count)
     )
     rows += (replace(record("trial", f"{count:03}", tail), conditions=reason),)
+    if with_observation:
+        other = (
+            "Fixed retries improved continuity by 15% during brief injected failures."
+        )
+        rows = (*rows[:-2], replace(rows[-2], text=other), rows[-1])
     if not demo.screened:
+        if with_observation:
+            observation = replace(
+                record("obs", "q", "Joint observation."),
+                kind="observation",
+                sources=(rows[0].ref, B.ref),
+            )
+            rows = (*rows, B, observation)
         demo.reader.current = Inventory(SCOPE, rows)
         return
     demo.bank.rows = demo.bank.rows[:1] + document(500, count)
     demo.bank.links = []
+    if with_observation:
+        demo.bank.rows.extend(document(700, 1, 41))
+        demo.bank.texts[uid(700)] = B.text
+        demo.bank.links.append((uid(800), [uid(500), uid(700)], 42))
     for i, row in enumerate(rows):
         demo.bank.texts[uid(500 + i)] = row.text
     original = Snapshot.facts
@@ -659,3 +673,33 @@ def test_only_sectioned_preview_groups_reenter_the_rotation(
     assert len(json.loads(concept.split("\ncitations: ", 1)[1].splitlines()[0])) == 26
     assert all(path.read_bytes() == content for path, content in before.items())
     assert demo.run(cycles=1)["processed"] == 0
+
+
+@pytest.mark.parametrize("screened", [False, True])
+@pytest.mark.parametrize("size", [1, 24, 25])
+def test_joint_observation_cannot_restore_a_retracted_benefit(
+    tmp_path, monkeypatch, screened, size
+):
+    demo = Demo(tmp_path, monkeypatch, screened=screened)
+    _retraction(demo, monkeypatch, 25, with_observation=True)
+    if screened and size < 25:
+        # The observation waits for the draft of its last parent to be staged.
+        assert demo.once(facts_per_batch=size)["phase"] == "catching_up"
+    assert demo.enable(facts_per_batch=size)["groups"] == 3
+    assert demo.run(cycles=1)["processed"] == 0
+    assert "The reported benefit of adaptive retries" not in demo.text()
+    for title in ("Adaptive retries", "Retry strategies"):
+        page = next(
+            b.decode()
+            for b in demo.files().values()
+            if f'title: "{title}"'.encode() in b
+        )
+        assert "A correction changes" in page
+    joint = [
+        b.decode()
+        for b in demo.files().values()
+        if b'kind: "synthesis"' in b and "A correction changes" in b.decode()
+    ]
+    assert len(joint) == 1
+    assert "The evidence favors" not in joint[0]
+    assert len(json.loads(joint[0].split("\ncitations: ", 1)[1].splitlines()[0])) == 3
