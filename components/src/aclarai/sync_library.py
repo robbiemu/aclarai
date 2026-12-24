@@ -217,11 +217,23 @@ class ScreenedUpdates(IncrementalWorkspace):
         return rotation
 
     def _deliver(self, run, provider, key, payload, expected):
-        if self._row(key)["state"] == "staged":
+        row = self._row(key)
+        if row["state"] == "staged":
             # Rebuild a pre-0.6.2 receipt exactly, regardless of current sizing.
             pages = run.rotation.finished or self.references(
                 key, payload, resolve_links=False
             )
+            # A standalone draft may predate this sync cache. Pin only a
+            # rendering that matches its verified private receipt. Consolidation
+            # refreshes any historical conflict for the public view.
+            original = self.cache.key(key, payload)
+            if row.get("renderer") == DRAFT_RENDERER and self.views[key] == original:
+                receipt = drafts.inspect(self.state, key, row["rev"], row["receipt"])
+                if not self._matches_draft(pages, receipt):
+                    prior = self.reason.prior_omission_checkpoint(payload, group_id=key)
+                    if not prior or not self._matches_draft(prior, receipt):
+                        raise Held("draft no longer matches its evidence")
+                    pages = prior
             self.cache.save(self.views[key], pages)
         else:
             super()._deliver(run, provider, key, payload, expected)
@@ -231,6 +243,11 @@ class ScreenedUpdates(IncrementalWorkspace):
             # A failed cache rebuild cannot invalidate a verified draft.
             raise exc
         super()._hold(key, exc)
+
+    def _matches_draft(self, pages, receipt) -> bool:
+        content = drafts._markdown(self.scope, self.link_pages(pages))
+        expected = {n: [kind, digest(text)] for n, (kind, text) in content.items()}
+        return bool(receipt["files"] == expected)
 
     def _checked_groups(self, run):
         for key, row in sorted(self._active().items()):
@@ -245,11 +262,7 @@ class ScreenedUpdates(IncrementalWorkspace):
                 # Keep it immutable and preview fresh pages from verified facts.
                 drafts.verify_legacy(self.state, key, row["rev"], receipt, payload)
             elif row["renderer"] == DRAFT_RENDERER:
-                content = drafts._markdown(self.scope, self.link_pages(pages))
-                expected = {
-                    n: [kind, digest(text)] for n, (kind, text) in content.items()
-                }
-                if receipt["files"] != expected:
+                if not self._matches_draft(pages, receipt):
                     raise Held("draft no longer matches its evidence")
             else:
                 raise Held("unsupported draft renderer")

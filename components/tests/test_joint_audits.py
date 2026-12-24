@@ -318,8 +318,8 @@ def test_one_time_beacon_delivery_without_the_ballot_claim(tmp_path, audits):
         _check_beacon(target / "notes", audits)
 
 
-def test_previous_private_conflict_is_verified_and_refreshed(tmp_path, monkeypatch):
-    reader = Reader(*_mixed_rows((AUDIT,), with_claim=False))
+@pytest.fixture
+def previous():
     current = aclarai_reasoning.synthesize
 
     def previous(items, *, group_id, model=None):
@@ -327,6 +327,13 @@ def test_previous_private_conflict_is_verified_and_refreshed(tmp_path, monkeypat
             items, group_id=group_id
         ) or current(items, group_id=group_id, model=model)
 
+    return previous
+
+
+def test_previous_private_conflict_is_verified_and_refreshed(
+    tmp_path, monkeypatch, previous
+):
+    reader = Reader(*_mixed_rows((AUDIT,), with_claim=False))
     with Workspace(replace(profile(tmp_path), incorporation=False)) as space:
         with monkeypatch.context() as old:
             old.setattr(aclarai_reasoning, "synthesize", previous)
@@ -341,3 +348,60 @@ def test_previous_private_conflict_is_verified_and_refreshed(tmp_path, monkeypat
         prior.write_bytes(originals[prior] + b"changed")
         with pytest.raises(Held):
             publication.verify_library(space, reader.current)
+
+
+@pytest.mark.parametrize("mode", ["ordinary", "screened", "frozen"])
+@pytest.mark.parametrize("proper", [True, False])
+@pytest.mark.parametrize(
+    "unrelated",
+    [
+        "A systems audit found that the backup beacons were not excluded.",
+        "An audit found that the missing ballots were counted and silent beacons were offline.",
+    ],
+)
+def test_joint_reading_keeps_adjacent_and_qualified_populations_separate(
+    tmp_path, monkeypatch, mode, proper, unrelated
+):
+    audits = (unrelated, COUNT) if proper else (unrelated,)
+    demo = _mixed_demo(tmp_path, monkeypatch, mode, audits)
+    if mode == "screened":
+        assert demo.once(facts_per_batch=1)["phase"] == "catching_up"
+    demo.enable(facts_per_batch=1)
+    _check_beacon(demo.folder, audits)
+    assert demo.run(cycles=1)["processed"] == 0
+    _check_beacon(demo.folder, audits)
+
+
+@pytest.mark.parametrize(
+    "audits",
+    [(AUDIT,), (AUDIT, "An audit found that the missing sensors were counted.", COUNT)],
+)
+def test_previous_standalone_draft_is_verified_before_its_first_sync(
+    tmp_path, monkeypatch, previous, audits
+):
+    demo = _mixed_demo(tmp_path, monkeypatch, "screened", audits, with_claim=False)
+    with monkeypatch.context() as old:
+        old.setattr(aclarai_reasoning, "synthesize", previous)
+        assert demo.bank.command("drafts")["staged"] == 3
+    assert not (demo.state / "updates" / "groups.json").exists()
+    before = {p: p.read_bytes() for p in (demo.state / "drafts").glob("*/*")}
+    assert any(WARNING.encode() in data for data in before.values())
+    demo.enable()
+    _check_beacon(demo.folder, audits)
+    if COUNT not in audits:
+        assert WARNING not in demo.text()
+    else:
+        assert COUNT in demo.text()
+    assert all(p.read_bytes() == data for p, data in before.items())
+    with monkeypatch.context() as cached:
+        cached.setattr(
+            aclarai_reasoning,
+            "prior_omission_checkpoint",
+            lambda *_a, **_k: pytest.fail("repeated verification render"),
+        )
+        assert demo.run(cycles=1)["processed"] == 0
+    draft = next(p for p, data in before.items() if WARNING.encode() in data)
+    draft.write_bytes(before[draft] + b"changed")
+    held = demo.once(run=True)
+    assert held["phase"] == "partial" and held["held"] == 2
+    assert uid(501) not in demo.text()
