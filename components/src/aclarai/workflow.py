@@ -339,6 +339,7 @@ class WorkspaceCycle(Protocol[_Reader]):
     scope: Scope
     stop: Path
     reason: ModuleType
+    correction_scopes: dict[str, str] | None = None
 
     def start(self) -> None: ...
     def save(self) -> None: ...
@@ -383,7 +384,14 @@ class WorkspaceCycle(Protocol[_Reader]):
                 raise Held("cannot replace a stock Page")
             pages = (payload,)
         else:
-            pages = self.reason.synthesize(payload, group_id=key, model=model)
+            options = (
+                {"correction_scopes": self.correction_scopes}
+                if self.correction_scopes
+                else {}
+            )
+            pages = self.reason.synthesize(
+                payload, group_id=key, model=model, **options
+            )
         if not pages:
             raise Held("insufficient grounded material")
         names: dict[str, str] = {p.id: basename(self.scope, p) for p in pages}

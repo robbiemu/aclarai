@@ -126,10 +126,12 @@ class Rotation:
         sizing=None,
         screened=False,
         recover=(),
+        correction_scopes=None,
     ):
         self.path = state / "batches.json"
         self.sizing = sizing or Sizing(state, override=override)
         self.screened = screened
+        self.correction_scopes = correction_scopes
         self.interrupt = interrupt
         self.interrupted = False
         self.raw = None
@@ -269,7 +271,14 @@ class Rotation:
             from_dict(reasoning.BatchAnalysis, part["analysis"])
             for part in self.parts[rev]
         )
-        self.finished = reasoning.finish_batches(rows, analyses, group_id=key)
+        options = (
+            {"correction_scopes": self.correction_scopes}
+            if self.correction_scopes
+            else {}
+        )
+        self.finished = reasoning.finish_batches(
+            rows, analyses, group_id=key, **options
+        )
         if not self.finished:
             raise Held("insufficient grounded material")
         return True

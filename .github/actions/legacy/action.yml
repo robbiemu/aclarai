@@ -32,7 +32,7 @@ runs:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       with:
         repository: robbiemu/aclarai-reasoning
-        ref: 9bc2e002c4ca24910354afbe2d0bf1af629f1e61
+        ref: b02ac9a7466b0db7bed64594edb600b485eb6502
         path: .release-inputs/aclarai-reasoning
         persist-credentials: false
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -50,7 +50,7 @@ runs:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       with:
         repository: robbiemu/aclarai-editor
-        ref: 2007489edd7a800b1939e3318a9f00c58a661801
+        ref: 1a2bb948f43b7793472bbe9dbf70f17f45edd952
         path: .release-inputs/aclarai-editor
         persist-credentials: false
     - name: Rebuild the pinned dependencies and stage the legacy subset

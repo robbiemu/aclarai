@@ -55,7 +55,11 @@ def _assemble(space, selected, records=()) -> tuple[dict[str, bytes], dict[str, 
     pages: tuple[Page, ...] = ()
     if groups:
         library = space.cache.combine(
-            space.reason, space.scope, tuple(evidence.values()), tuple(groups)
+            space.reason,
+            space.scope,
+            tuple(evidence.values()),
+            tuple(groups),
+            correction_scopes=space.correction_scopes,
         )
         pages = space.link_pages(library)
         names = {basename(space.scope, p) + ".md" for p in pages}
@@ -230,7 +234,15 @@ class ScreenedUpdates(IncrementalWorkspace):
             if row.get("renderer") == DRAFT_RENDERER and self.views[key] == original:
                 receipt = drafts.inspect(self.state, key, row["rev"], row["receipt"])
                 if not self._matches_draft(pages, receipt):
-                    prior = self.reason.prior_omission_checkpoint(payload, group_id=key)
+                    # Standalone drafts from the first 0.6.3 candidate used
+                    # physical correction scopes. Accept only an exact receipt
+                    # match. Consolidation reinterprets the verified group.
+                    if any(e.ref.source_id in self.correction_scopes for e in payload):
+                        prior = self.reason.synthesize(payload, group_id=key)
+                    else:
+                        prior = self.reason.prior_omission_checkpoint(
+                            payload, group_id=key
+                        )
                     if not prior or not self._matches_draft(prior, receipt):
                         raise Held("draft no longer matches its evidence")
                     pages = prior
@@ -293,7 +305,9 @@ class ScreenedUpdates(IncrementalWorkspace):
         support = {
             fact.ref: fact
             for parent in sorted(parents)
-            for ref, fact in correction_support(run.tasks[parent]).items()
+            for ref, fact in correction_support(
+                run.tasks[parent], correction_scopes=self.correction_scopes
+            ).items()
             if ref in cited
         }
         return tuple(support.values())

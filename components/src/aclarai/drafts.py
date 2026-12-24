@@ -192,6 +192,27 @@ def _write(path, text):
         os.fsync(stream.fileno())
 
 
+def inspect_intent(root, key, rev, expected) -> tuple[Path, dict[str, Any]]:
+    """Verify one pinned bundle on either side of the final rename, without moving it."""
+    staging = root / "stage"
+    target, pending = _folder(root, key, rev), _folder(staging, key, rev)
+    if not isinstance(expected, str):
+        raise Held("missing intent digest")
+    if os.path.lexists(staging):
+        directory(staging)
+    for folder in (target.parent, pending.parent):
+        if os.path.lexists(folder):
+            directory(folder)
+    published = os.path.lexists(target)
+    if os.path.lexists(pending) == published:
+        raise Held("missing or duplicate prepared bundle")
+    location = root if published else staging
+    try:
+        return location, inspect(location, key, rev, expected)
+    except (ValueError, OSError, TypeError, KeyError) as exc:
+        raise Held("unverified existing draft") from exc
+
+
 def stage(
     root,
     scope,
@@ -214,14 +235,8 @@ def stage(
     if expected is not None:
         # Only an independently checkpointed receipt can recover either
         # side of the final rename. The folder cannot vouch for itself.
-        published = os.path.lexists(target)
-        if os.path.lexists(pending) == published:
-            raise Held("missing or duplicate prepared bundle")
-        try:
-            inspect(root if published else staging, key, rev, expected)
-        except (ValueError, OSError, TypeError, KeyError) as exc:
-            raise Held("unverified existing draft") from exc
-        if published:
+        location, _ = inspect_intent(root, key, rev, expected)
+        if location == root:
             return expected
     else:
         if os.path.lexists(target) or os.path.lexists(pending):

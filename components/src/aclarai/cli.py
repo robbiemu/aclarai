@@ -374,6 +374,11 @@ def main() -> int:
         "--status", action="store_true", help="report local aggregate status only"
     )
     mode.add_argument(
+        "--recovery-preview",
+        action="store_true",
+        help="rehearse screened discovery and estimate new source costs without writing or dispatching",
+    )
+    mode.add_argument(
         "--mode",
         choices=("track", "drafts"),
         help="track changes or also stage private drafts",
@@ -465,6 +470,14 @@ def main() -> int:
         "rollback", help="reader only, undo approved edits"
     ).add_argument("approval")
     args = parser.parse_args()
+    if getattr(args, "recovery_preview", False):
+        from .sizing import MAX_MODEL
+
+        if isinstance(args.facts_per_batch, int) and args.facts_per_batch > MAX_MODEL:
+            parser.exit(
+                2,
+                f"--recovery-preview expects --facts-per-batch auto or 1–{MAX_MODEL}\n",
+            )
     try:
         if args.command == "doctor":
             import logging

@@ -1,19 +1,19 @@
-# Install aclarai 0.6.2 offline
+# Install aclarai 0.6.3 offline
 
 The client turns exported conversations into a linked Markdown vault. It works on standard CPython 3.11–3.14 on macOS or Linux. Use a local filesystem with Unix permissions, hard links and exclusive directory renames and swaps. Obsidian is optional.
 
 ## Check the archive
 
-Obtain `aclarai-0.6.2-offline.zip` and the approved checksum for the exact build. Confirm the source revision and build provenance independently. Before extracting or running any file, compare the entire archive's SHA-256 with the trusted value. A checksum obtained only from the same untrusted download is insufficient.
+Obtain `aclarai-0.6.3-offline.zip` and the approved checksum for the exact build. Confirm the source revision and build provenance independently. Before extracting or running any file, compare the entire archive's SHA-256 with the trusted value. A checksum obtained only from the same untrusted download is insufficient.
 
 ```sh
-python3 -I -c 'import hashlib, sys; print(hashlib.file_digest(open(sys.argv[1], "rb"), "sha256").hexdigest())' aclarai-0.6.2-offline.zip
+python3 -I -c 'import hashlib, sys; print(hashlib.file_digest(open(sys.argv[1], "rb"), "sha256").hexdigest())' aclarai-0.6.3-offline.zip
 ```
 
 If the digest matches, extract into a fresh directory outside any vault or source checkout. The ZIP contains files at its root.
 
 ```sh
-python3 -I -m zipfile -e aclarai-0.6.2-offline.zip aclarai-kit
+python3 -I -m zipfile -e aclarai-0.6.3-offline.zip aclarai-kit
 cd aclarai-kit
 ```
 

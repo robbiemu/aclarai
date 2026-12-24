@@ -1,5 +1,13 @@
 # aclarai release history
 
+## 0.6.3 · Source grouping and recovery preview
+
+- Retain unidentified historical conflicts independently of later copy matches. Recover interrupted comparisons after a sibling correction, including after a hold caused solely by a known campaign match. Require a single verified private bundle.
+- Keep campaign matches attached to equivalent copies and affected part revisions. Carry corrections across joined parts into dependent comparisons, retaining original citations and private receipts. Price hypothetical requests by physical document.
+- Verify historical Hermes parts across turns in a session. Preserve Codex turn checks, individual document citations and frozen campaign decisions.
+- Support named source rules in the screened Hindsight policy. Document synthesis remains the default. Multipart turns can be joined explicitly.
+- Run `incremental --recovery-preview` to compare two live screened reads with the private checkpoint and estimate new source costs without publishing or sending model requests.
+
 ## 0.6.2 · Resume long Hindsight documents
 
 - Carry retractions into joint readings, topics, concepts and subjects. Match counting audits to the same named population and source as each cited omission claim. Refresh the combined view on upgrade while keeping verified sources and approvals.

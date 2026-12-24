@@ -8,7 +8,7 @@ aclarai runs locally on the files you choose. The default install needs no accou
 
 Use standard CPython 3.11–3.14 on macOS or Linux with a local filesystem that supports private permissions and atomic directory swaps. Work outside a vault or synced folder. Obsidian is optional.
 
-This branch prepares the **0.6.2 beta candidate**. Use the matching `aclarai-0.6.2-offline.zip` from a trusted build. Check its [SHA-256 before extracting](release/OFFLINE.md), then start in the extracted directory. If you are building from source, follow the [maintainer guide](release/README.md).
+This branch prepares the **0.6.3 beta candidate**. Use the matching `aclarai-0.6.3-offline.zip` from a trusted build. Check its [SHA-256 before extracting](release/OFFLINE.md), then start in the extracted directory. If you are building from source, follow the [maintainer guide](release/README.md).
 
 ```sh
 python3 -I -B verify.py

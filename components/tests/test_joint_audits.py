@@ -111,7 +111,11 @@ def test_existing_combined_view_is_refreshed_without_rebuilding_groups(
     demo.reader.current = Inventory(SCOPE, _rows(2))
     with monkeypatch.context() as old:
         old.setattr(group_cache, "COMBINED_VERSION", "combined-v3")
-        old.setattr(references, "correction_support", lambda _items: {})
+        old.setattr(
+            references,
+            "correction_support",
+            lambda _items, **_kwargs: {},
+        )
         demo.enable()
         assert WRONG in demo.text()
     receipts = demo.state / "updates" / "groups.json"
@@ -288,7 +292,7 @@ def test_existing_ballot_citation_disappears_on_upgrade(tmp_path, monkeypatch):
         old.setattr(
             references,
             "correction_support",
-            lambda _: {e.ref: mixed[2] for e in mixed[:2]},
+            lambda _, **_kwargs: {e.ref: mixed[2] for e in mixed[:2]},
         )
         demo.enable()
         page, ids = _beacon_page(demo.folder)

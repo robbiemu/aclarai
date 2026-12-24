@@ -1,8 +1,8 @@
 # Upgrade and rollback
 
-## Choose the matching 0.6.2 installation
+## Choose the matching 0.6.3 installation
 
-Use a fresh environment and the [verified kit](../release/OFFLINE.md). The 0.6.2 client uses aclarai-obsidian 0.5.1. The Hindsight reader and administrator extension move to 0.6.2. Reasoning and editor move to 0.4.2. The editor update matches its exact reasoning dependency. Contracts, import, Neo4j and Claimify stay at 0.4.0. All use contract API 1. The two earlier 0.3.0 builds had different uses. Identify your workspace by its profile and files before switching.
+Use a fresh environment and the [verified kit](../release/OFFLINE.md). The 0.6.3 client uses aclarai-obsidian 0.5.1. The Hindsight reader and administrator extension move to 0.6.3. Reasoning and Editor move to 0.4.3. Contracts, import, Neo4j and Claimify stay at 0.4.0. All use contract API 1. The two earlier 0.3.0 builds had different uses. Identify your workspace by its profile and files before switching.
 
 | Earlier use | Kit file | Workspace action |
 | --- | --- | --- |
@@ -13,9 +13,27 @@ Use a fresh environment and the [verified kit](../release/OFFLINE.md). The 0.6.2
 
 Hindsight moved out of the default installation. An explicit reader profile with a missing extra fails diagnostics. Install the matching profile in a new environment. Never replace it with a chat profile to clear the error. New Hindsight setup scripts must include `init --backend hindsight` before reader options. The `importers` extra is an alias for the default capabilities. `claimify` selects extraction.
 
+## Coming from 0.6.2
+
+Stop screened workers and back up the complete private workspace and vault receipts. Upgrade the client, reader and administrator extension together. Screened inventory schema 2 checks session-wide numbering for Hermes backfill. The existing policy fingerprint and handoff paths remain valid. Skip initialization. Start the reader, run [the recovery preview](../components/SYNC.md#preview-historical-recovery) and compare new historical groups with frozen work before restarting the listener. A policy change needs a separate enrollment. For rollback restore the matching packages and backup together, preserving all actual billing records.
+
+### Upgrading an earlier 0.6.3 candidate
+
+Use the same coordinated upgrade. The first sync refreshes combined views for joined turns using the verified original citations. Keep the original private drafts and receipts. A verified historical match survives the loss of an alternate and edits to other parts. A checkpoint from an early candidate may contain a turn conflict without the identity of its protected part. That turn and its comparisons stay withheld for reconciliation. A matching copy seen later cannot establish which member or members the earlier checkpoint protected. Retain the original checkpoint and campaign records. If a previous candidate already discarded this distinction, the current scan cannot reconstruct it from absent copies.
+
+#### Interrupted comparisons
+
+When an event interrupts a completed comparison, a correction to another part of its turn can refresh the view. If a campaign match intervenes, the client records when identified campaign members were the only reason the comparison stopped. A genuine change to the protected part can then allow a new comparison. Reverting that part to its protected revision withdraws the comparison again. An earlier build may already have saved a held draft without recording the cause. These holds stay withheld for reconciliation.
+
+Before lifting a hold, the client verifies the comparison key, parent keys, evidence digest, pinned receipt and original citations. An interrupted bundle must exist in exactly one of its private staging and final locations. A completed predecessor must verify at its final location. Missing, duplicate or changed files at this check keep the comparison withheld. The preview leaves private files unchanged.
+
+A tracking pass can verify a completed predecessor and save the replacement as pending before a later pass renders it. The later pass may proceed even if that predecessor has since been edited. The replacement still goes through the normal current-source checks. The client never publishes the interrupted draft as the correction.
+
+Some pending comparisons from candidate `3de68dd` lack the `joined_evidence` digest. A sibling correction alone cannot resume them. If the original inputs return and the comparison completes verification, its final receipt can support a later correction. Preserve the checkpoint and private files while reconciling these cases.
+
 ## Coming from 0.6.1
 
-Stop all screened listeners and workers before upgrading the screening server. Take a cold backup of the profiles, private workspaces, checkpoints, receipts and managed files. Upgrade the administrator extension and every matching client and reader to 0.6.2. Restart processing only after both sides are upgraded. An older client can permanently hold a large document admitted by the new server. Upgrading the client later preserves that hold. A 0.6.0 extension can still exclude a long document before the worker sees it.
+Stop all screened listeners and workers before upgrading the screening server. Take a cold backup of the profiles, private workspaces, checkpoints, receipts and managed files. Upgrade the administrator extension and every matching client and reader to 0.6.3. Restart processing only after both sides are upgraded. An older client can permanently hold a large document admitted by the new server. Upgrading the client later preserves that hold. A 0.6.0 extension can still exclude a long document before the worker sees it.
 
 Keep the same state directory, profile and destination. Skip initialization. Inspect `sync --status` or `incremental --status`, then repeat the approved command. The first verified inventory can recover eligible sessions excluded only by aggregate size. Older unmatched records remain under historical review. Frozen groups keep their original treatment. Pending work resumes from matching fact classifications and completed drafts keep their exact receipt.
 
@@ -31,7 +49,7 @@ Follow the same backup and upgrade steps. Repeat the approved `sync --run` comma
 
 On macOS, iCloud Drive can mark a file as tracked after publication. This changes its status time even if every word is unchanged. Earlier clients could mistake this for an edit and stop a refresh.
 
-Stop the old listener, back up the workspace and install 0.6.2 with the same profile type. Keep the original vault, hidden locators and receipts. Make the files available locally before retrying.
+Stop the old listener, back up the workspace and install 0.6.3 with the same profile type. Keep the original vault, hidden locators and receipts. Make the files available locally before retrying.
 
 - For chats, repeat the same `aclarai publish --vault Vault` command using your original destination and `--draft` if you specified one.
 - For a maintained Hindsight folder, restart the same approved [listener](../components/SYNC.md#refresh-after-hindsight-finishes) or repeat the original `sync --run` command. You can keep the existing approval and bank import.
