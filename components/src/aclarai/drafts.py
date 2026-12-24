@@ -174,7 +174,18 @@ def _write(path, text):
         os.fsync(stream.fileno())
 
 
-def stage(root, scope, key, rev, payload, render, *, expected: str | None, pin) -> str:
+def stage(
+    root,
+    scope,
+    key,
+    rev,
+    payload,
+    render,
+    *,
+    expected: str | None,
+    pin,
+    multipart=False,
+) -> str:
     target = _folder(root, key, rev)
     staging = root / "stage"
     pending = _folder(staging, key, rev)
@@ -196,7 +207,7 @@ def stage(root, scope, key, rev, payload, render, *, expected: str | None, pin) 
     else:
         if os.path.lexists(target) or os.path.lexists(pending):
             raise Held("unowned draft")
-        expected = _prepare(root, pending, scope, key, rev, payload, render)
+        expected = _prepare(root, pending, scope, key, rev, payload, render, multipart)
         pin(expected)
     if os.path.lexists(target):
         raise Held("concurrent draft change")
@@ -206,8 +217,9 @@ def stage(root, scope, key, rev, payload, render, *, expected: str | None, pin) 
     return expected
 
 
-def _prepare(root, pending, scope, key, rev, payload, render) -> str:
-    if len(canonical([key, payload]).encode()) > MAX_INPUT:
+def _prepare(root, pending, scope, key, rev, payload, render, multipart=False) -> str:
+    # Multi-part sources were checked before each bounded render.
+    if not multipart and len(canonical([key, payload]).encode()) > MAX_INPUT:
         raise Held("oversized renderer input")
     try:
         files = _markdown(scope, render(key, payload))

@@ -12,6 +12,8 @@ from aclarai_contracts import Answer, Evidence, Inventory, Ref, Status
 from aclarai_obsidian import atomic_file, canonical, digest
 
 from . import drafts
+from .batches import Rotation, batch_status
+from .group_cache import GroupCache
 from .handoff import Handoff, independent, load
 from .lineage import JournalStore
 from .onboarding import check_installation
@@ -79,6 +81,9 @@ class IncrementalWorkspace(WorkspaceCycle[InventoryReader]):
         self.reason = component("reasoning", "originals", "synthesize")
         self.prepared: dict[str, str] = {}
         self.dirty = False
+        self.facts_per_batch = None
+        self.interrupt = None
+        self.draft_cache: GroupCache | None = None
         self.persisted: str | None = None
 
     def initialize(self) -> dict[str, Any]:
@@ -347,6 +352,25 @@ class IncrementalWorkspace(WorkspaceCycle[InventoryReader]):
         )
         self.dirty = True
 
+    def _rotation(self, run):
+        if self.mode == "track":
+            return None
+        # Old staged drafts must retain their exact original representation.
+        skip = [
+            key
+            for key in run.queue
+            if self._row(key)["state"] == "staged" or "intent" in self._row(key)
+        ]
+        return Rotation(
+            self.state,
+            run,
+            override=self.facts_per_batch,
+            interrupt=self.interrupt,
+            skip=skip,
+            # Include any parent revisions in the screened identity.
+            versions={k: self._row(k)["rev"] for k in run.queue},
+        )
+
     def _expired(self, run) -> bool:
         return self.mode == "track" or time.monotonic() - run.started >= self.seconds
 
@@ -381,13 +405,35 @@ class IncrementalWorkspace(WorkspaceCycle[InventoryReader]):
             row["renderer"] = DRAFT_RENDERER
             self._commit()
 
+        pages = _run.rotation.finished
+        multipart = _run.rotation.revisions[key] in _run.rotation.parts
+
+        def render(k, rows):
+            if not pages:
+                raise Held("incomplete synthesis")
+            cache = self.draft_cache
+            if multipart and cache is None:
+                # Retain the exact section boundaries for future sync, even
+                # when this private handoff has no approved destination yet.
+                root = self.state / "updates"
+                drafts.directory(root, create=True)
+                cache = GroupCache(root)
+            if cache is not None:
+                cache_key = cache.key(k, rows)
+                if cache_key not in cache.pins:
+                    cache.save(cache_key, pages)
+                if cache.read(cache_key) != pages:
+                    raise Held("conflicting completed batch")
+            return self.link_pages(pages)
+
         self.prepared[key] = drafts.stage(
             self.state,
             self.scope,
             key,
             row["rev"],
             payload,
-            self.references,
+            render,
+            multipart=multipart,
             expected=row.get("intent"),
             pin=pin,
         )
@@ -592,11 +638,15 @@ def execute(args) -> dict[str, object]:
                 ):
                     raise Held("invalid limits or profile")
                 space = IncrementalWorkspace(p, args.mode, args.seconds)
+                space.facts_per_batch = getattr(args, "facts_per_batch", None)
                 if args.initialize:
                     return space.initialize()
                 space.data = space.read()
                 if args.status or space.stop.exists():
-                    return space.status()
+                    return {
+                        **space.status(),
+                        "batching": batch_status(state, space.facts_per_batch),
+                    }
                 return space.cycle(screened_reader(space), args.batch)
             except Exception:
                 if args.mode:

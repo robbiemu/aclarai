@@ -2,29 +2,26 @@
 
 from __future__ import annotations
 
-import os
 import time
 from collections import Counter
-from pathlib import Path
 from typing import TYPE_CHECKING
 
-from aclarai_contracts import Evidence, Knowledge, Page, Ref, from_dict
+from aclarai_contracts import Evidence, Knowledge, Page, Ref
 from aclarai_obsidian import (
     Conflict,
-    atomic_file,
     basename,
-    canonical,
     digest,
     render_updates,
 )
 
 from . import drafts
-from .handoff import Handoff, load
+from .batches import Readings, Rotation, assisted_pages
+from .group_cache import GroupCache
+from .handoff import Handoff
 from .incremental import DRAFT_RENDERER, IncrementalWorkspace, checked_handoff
 from .profile import component
 from .publication import _links
 from .workflow import (
-    PROCESSING,
     Batch,
     Held,
     Workspace,
@@ -34,78 +31,6 @@ from .workflow import (
 
 if TYPE_CHECKING:
     from .sync import Session
-
-
-class GroupCache:
-    """Keep raw, unresolved groups private. Never use a vault file as an input."""
-
-    def __init__(self, root: Path):
-        self.root = root / "groups"
-        drafts.directory(self.root, create=True)
-        self.path = root / "groups.json"
-        self.raw = None
-        self.pins: dict[str, str] = {}
-        if os.path.lexists(self.path):
-            data = load(self.path, 64 * 1024**2)
-            self.pins = data["pins"]
-            if data["checksum"] != fingerprint(self.pins):
-                raise Held("changed group receipts")
-            self.raw = canonical(data)
-
-    @staticmethod
-    def key(key, payload, reading=None) -> str:
-        return fingerprint(["groups-v1", PROCESSING, key, payload, reading])
-
-    def read(self, key: str) -> tuple[Page, ...]:
-        path = self.root / (key + ".json")
-        data = load(path, 64 * 1024**2)
-        pages = from_dict(tuple[Page, ...], data)
-        if not pages or fingerprint([key, pages]) != self.pins[key]:
-            raise Held("changed reference group")
-        return pages
-
-    def save(self, key: str, pages: tuple[Page, ...]):
-        content = canonical(pages)
-        path = self.root / (key + ".json")
-        if len(content.encode()) > 64 * 1024**2:
-            raise Held("reference group exceeds storage limit")
-        if os.path.lexists(path):
-            # A crash between the two writes can leave an unpinned group.
-            # Only independent regeneration of its exact bytes may adopt it.
-            if drafts.private_file(path, 64 * 1024**2).decode() != content:
-                raise Held("conflicting reference group")
-        else:
-            atomic_file(self.root, path, content, None)
-        self.pins[key] = fingerprint([key, pages])
-        new = canonical({"pins": self.pins, "checksum": fingerprint(self.pins)})
-        if len(new.encode()) > 64 * 1024**2:
-            raise Held("reference receipts exceed storage limit")
-        atomic_file(self.path.parent, self.path, new, self.raw)
-        self.raw = new
-
-    def combine(self, reason, scope, evidence, groups) -> tuple[Page, ...]:
-        """Reuse the last higher tiers only for byte-equivalent verified inputs."""
-        key = fingerprint(["combined-v1", PROCESSING, scope, evidence, groups])
-        path = self.root.parent / "combined.json"
-        limit = 64 * 1024**2
-        old = None
-        if os.path.lexists(path):
-            record = load(path, limit)
-            if record["checksum"] != fingerprint([record["key"], record["pages"]]):
-                raise Held("changed combined references")
-            if record["key"] == key:
-                cached: tuple[Page, ...] = from_dict(tuple[Page, ...], record["pages"])
-                return cached
-            old = canonical(record)
-        pages: tuple[Page, ...] = reason.consolidate_references(evidence, groups)
-        content = canonical(
-            {"key": key, "pages": pages, "checksum": fingerprint([key, pages])}
-        )
-        # Keep one replaceable snapshot. Large views still work without this
-        # optimization. Every pass checks the groups, links and live evidence.
-        if len(content.encode()) <= limit:
-            atomic_file(self.root.parent, path, content, old)
-        return pages
 
 
 def _assemble(space, selected, records=()) -> tuple[dict[str, bytes], dict[str, int]]:
@@ -150,7 +75,7 @@ class ReaderUpdates(WorkspaceCycle[Knowledge]):
         self.reason = component("reasoning", "synthesize", "consolidate_references")
         self.cache = GroupCache(session.root)
         self.keys: dict[str, str] = {}
-        self.readings: dict[str, str] = {}
+        self.readings: Readings = {}
 
     @staticmethod
     def _version(inv) -> str:
@@ -174,6 +99,15 @@ class ReaderUpdates(WorkspaceCycle[Knowledge]):
         }
         run.queue = [k for k, key in self.keys.items() if key not in self.cache.pins]
 
+    def _rotation(self, run):
+        return Rotation(
+            self.session.state,
+            run,
+            override=getattr(self.session.args, "facts_per_batch", None),
+            interrupt=getattr(self.session.args, "incoming", None),
+            skip=self.readings,
+        )
+
     def _expired(self, run: Batch) -> bool:
         seconds: int = self.session.args.seconds
         return time.monotonic() - run.started >= seconds
@@ -194,11 +128,11 @@ class ReaderUpdates(WorkspaceCycle[Knowledge]):
         raise Held("unable to verify a reference group") from exc
 
     def _deliver(self, _run, _provider, key, payload, _expected):
-        pages = self.references(key, payload, resolve_links=False)
+        pages = _run.rotation.finished or self.references(
+            key, payload, resolve_links=False
+        )
         if key in self.readings:
-            assisted = self.references(
-                key, payload, model=lambda _: self.readings[key], resolve_links=False
-            )
+            assisted = assisted_pages(self, key, payload, pages, self.readings[key])
             if tuple((p.id, p.kind, p.citations, p.tags) for p in pages) != tuple(
                 (p.id, p.kind, p.citations, p.tags) for p in assisted
             ):
@@ -244,8 +178,11 @@ class ScreenedUpdates(IncrementalWorkspace):
 
     def __init__(self, session: Session, profile: Handoff):
         super().__init__(profile, "drafts", session.args.seconds)
+        self.facts_per_batch = getattr(session.args, "facts_per_batch", None)
+        self.interrupt = getattr(session.args, "incoming", None)
         self.session = session
         self.cache = GroupCache(session.root)
+        self.draft_cache = self.cache
 
     def _uncached_drafts(self, run) -> list[str]:
         return [
@@ -263,7 +200,9 @@ class ScreenedUpdates(IncrementalWorkspace):
 
     def _deliver(self, run, provider, key, payload, expected):
         if self._row(key)["state"] == "staged":
-            self._group(key, payload)
+            # Rebuild a pre-0.6.2 receipt exactly, regardless of current sizing.
+            pages = self.references(key, payload, resolve_links=False)
+            self.cache.save(self.cache.key(key, payload), pages)
         else:
             super()._deliver(run, provider, key, payload, expected)
 
@@ -272,20 +211,6 @@ class ScreenedUpdates(IncrementalWorkspace):
             # A failed cache rebuild cannot invalidate a verified draft.
             raise exc
         super()._hold(key, exc)
-
-    def _group(self, key, payload) -> tuple[Page, ...]:
-        cache_key = self.cache.key(key, payload)
-        if cache_key not in self.cache.pins:
-            pages = super().references(key, payload, resolve_links=False)
-            self.cache.save(cache_key, pages)
-        return self.cache.read(cache_key)
-
-    def references(
-        self, key, payload, *, model=None, resolve_links=True
-    ) -> tuple[Page, ...]:
-        if model is not None or not resolve_links:
-            raise Held("unsupported screened rendering")
-        return self.link_pages(self._group(key, payload))
 
     def _checked_groups(self, run):
         for key, row in sorted(self._active().items()):
@@ -310,6 +235,11 @@ class ScreenedUpdates(IncrementalWorkspace):
             yield payload, pages
 
     def _finish(self, run, provider) -> dict[str, object]:
+        if run.rotation.interrupted:
+            # Re-scan immediately. Pending intents are private until rechecked.
+            return self.session.catching_up(
+                {"processed": run.done, "pending": len(run.queue) - run.done}
+            )
         status = super()._finish(run, provider)
         summary = {
             k: status[k]

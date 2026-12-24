@@ -13,7 +13,15 @@ from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import ModuleType
-from typing import NotRequired, Protocol, Self, TypeAlias, TypedDict, TypeVar
+from typing import (
+    TYPE_CHECKING,
+    NotRequired,
+    Protocol,
+    Self,
+    TypeAlias,
+    TypedDict,
+    TypeVar,
+)
 
 from aclarai_contracts import (
     Continuity,
@@ -40,6 +48,9 @@ from aclarai_obsidian import (
 
 from .lineage import JournalStore
 from .profile import Profile, component, private_directory
+
+if TYPE_CHECKING:
+    from .batches import Rotation
 
 PROCESSING = "v1.0.2"
 KINDS = {"synthesis", "concept", "topic", "subject"}
@@ -301,6 +312,7 @@ class Batch:
     verified: set[Ref] = field(default_factory=set)
     started: float = 0.0
     done: int = 0
+    rotation: Rotation | None = None
 
 
 class WorkspaceCycle(Protocol[_Reader]):
@@ -390,6 +402,9 @@ class WorkspaceCycle(Protocol[_Reader]):
             prepared.append(page)
         return tuple(prepared)
 
+    def _rotation(self, _run: Batch) -> Rotation | None:
+        return None
+
     def cycle(self, provider: _Reader, batch: int) -> dict[str, object]:
         """Use the same stable scan, task graph and bounded loop for each output policy."""
         if batch <= 0:
@@ -402,7 +417,8 @@ class WorkspaceCycle(Protocol[_Reader]):
             self.save()
             run.started = time.monotonic()
             attempts = 0
-            for key in run.queue:
+            run.rotation = self._rotation(run)
+            for key in run.rotation if run.rotation is not None else run.queue:
                 if attempts >= batch or self.stop.exists() or self._expired(run):
                     break
                 if not self._ready(run, key):
@@ -419,12 +435,23 @@ class WorkspaceCycle(Protocol[_Reader]):
                         self._stale()
                         raise Held("changed before publication")
                     run.verified.update(expected)
+                    if run.rotation is not None and not run.rotation.advance(
+                        key,
+                        payload,
+                        self.references,
+                    ):
+                        continue
                     self._deliver(run, provider, key, payload, expected)
                     run.done += 1
                 except (Conflict, Held) as exc:
                     self._hold(key, exc)
                 self.save()
-            return self._finish(run, provider)
+                if run.rotation is not None:
+                    run.rotation.complete(key)
+            result = self._finish(run, provider)
+            if run.rotation is not None:
+                result["batching"] = run.rotation.report()
+            return result
         except (Held, OSError, ValueError) as err:
             return self._retry(err)
 

@@ -23,6 +23,7 @@ from aclarai_obsidian import (
     render,
 )
 
+from .batches import Readings, assisted_pages
 from .profile import Profile, intact, private_directory, within
 from .workflow import Held, Workspace, check_scratch, revision, scan, token, work
 
@@ -151,7 +152,7 @@ def _older_graph_header(page: Page, data: bytes) -> bytes:
 
 
 def _pages(
-    space: Workspace, inventory, readings: dict[str, str], *, tasks=None, scratch=False
+    space: Workspace, inventory, readings: Readings, *, tasks=None, scratch=False
 ) -> tuple[dict[str, bytes], dict[str, int]]:
     private = space.data.get("private_references", False)
     root = space.state if private else space.p.vault
@@ -206,12 +207,7 @@ def _pages(
             raise Held("changed checkpoint or duplicate page")
         selected = local
         if key in readings:
-            selected = space.references(
-                key,
-                payload,
-                model=lambda _, value=readings[key]: value,
-                resolve_links=False,
-            )
+            selected = assisted_pages(space, key, payload, local, readings[key])
             if [(p.id, p.kind, p.citations, p.tags) for p in selected] != [
                 (p.id, p.kind, p.citations, p.tags) for p in local
             ]:

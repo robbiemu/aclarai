@@ -20,6 +20,7 @@ from aclarai_obsidian import (
 )
 
 from . import drafts
+from .batches import Readings, batch_status
 from .handoff import Handoff, independent, load
 from .incremental import checked_handoff, exclusive, screened_reader
 from .onboarding import SetupError
@@ -183,7 +184,7 @@ class Session:
         if self.campaign and load(self.campaign_path, 64 * 1024**2) != self.campaign:
             raise Held("campaign changed")
 
-    def readings(self, inv) -> dict[str, str]:
+    def readings(self, inv) -> Readings:
         if not self.campaign:
             return {}
         if not isinstance(self.profile, Profile):
@@ -325,7 +326,13 @@ class Session:
         if self.args.status:
             from .event_queue import counts
 
-            return {**self.offline(), **counts(self.root)}
+            return {
+                **self.offline(),
+                **counts(self.root),
+                "batching": batch_status(
+                    self.state, getattr(self.args, "facts_per_batch", None)
+                ),
+            }
         if os.path.lexists(self.stop):
             return {"phase": "paused", "current": False}
         try:

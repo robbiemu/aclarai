@@ -44,9 +44,20 @@ receives ordinal indexes, no IDs, tags, metadata, note text, inferred links
 or search queries. Stock Pages and observation groups are excluded. The
 screen filters common links, secret patterns, generated content and oversized
 inputs. It cannot establish permission or detect every sensitive field.
-Review eligible text locally before approving the exact manifest. Use
-`budget.prepare(verified_inventory, plan)` locally for per-request prompt
-inspection. Avoid logging or sharing returned prompts.
+Review eligible text locally before approving the exact manifest. To inspect the
+prompts, use `budget.prepare(verified_inventory, plan, target=manifest["facts_per_batch"])`
+for a new estimate. For a pre-0.6.2 manifest, pass `legacy=True` instead of a target.
+Avoid logging or sharing returned prompts.
+
+## Batching and approval
+
+The optional plan field `facts_per_batch` accepts `"auto"` or 1–24. An explicit plan value takes precedence over the private [per-model setting](SYNC.md#how-turns-and-restarts-work). An unset value defaults to automatic sizing. The summary shows the recommended size for a future estimate. It does not authorize work.
+
+An estimate counts every part, including its full output allowance. Each source must pass screening as a whole. A single oversized fact or an unusable part withholds the entire source. Eligible sources alternate in the approved request order. A short final part is allowed. The canary is the first request. A resumed bulk run checks its ledger and reuses completed responses. A group is eligible for reviewed delivery only after all of its parts match.
+
+Keep `campaign-batch.json` beside the ledger. The manifest digest covers the selected count, job identities, prompt hashes and input bounds. A changed recommendation cannot repartition an approved campaign. Pre-0.6.2 campaigns retain the original single-request behavior and exclusions. Sync cannot extend an approval or spend money.
+
+`model-statistics.json` stores up to 16 profiles per workspace, separated by model, reasoning effort and simulation. Each profile keeps a count and running statistics for elapsed time, throughput, variation, success and input tokens per fact. The worker updates them from attempted requests, with no extra probes or samples from cache hits. To seed another private workspace for the same model, copy only this owner-only statistics file before estimating. Leave campaign bindings, ledgers, witnesses and credentials in their original workspace.
 
 ## Price and request assumptions
 

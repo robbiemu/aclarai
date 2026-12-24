@@ -52,7 +52,7 @@ aclarai --profile "$PROFILE" sync --vault "$VAULT" --run
 
 ### If aclarai reports a changed folder on macOS
 
-iCloud Drive can mark new files as tracked after publication. Versions before 0.6.1 could then stop even when every file was intact. Keep the files downloaded locally. Stop the previous listener, install the 0.6.1 Hindsight profile and repeat the same command using your original workspace, vault and receipts. The offline kit includes `docs/migration.md`. If macOS asks for iCloud Drive access, grant it only to the process you chose to run the publisher. The background process can need its own permission.
+iCloud Drive can mark new files as tracked after publication. Versions before 0.6.1 could then stop even when every file was intact. Keep the files downloaded locally. Stop the previous listener, install the 0.6.2 Hindsight profile and repeat the same command using your original workspace, vault and receipts. The offline kit includes `docs/migration.md`. If macOS asks for iCloud Drive access, grant it only to the process you chose to run the publisher. The background process can need its own permission.
 
 A real edit, a file added to the managed folder or a missing receipt still blocks updates. Preserve those files before recovery. Avoid editing or syncing the same folder from another device during a refresh.
 
@@ -106,7 +106,25 @@ aclarai --profile "$PROFILE" sync --vault "$VAULT" --run --follow --interval 864
 
 Every pass checks the full authorized scope. The client reuses verified source groups, generates new or revised ones and recomputes the combined view when the selection changes. It can cache one combined view up to 64 MiB in private state. Larger views are assembled on every check. A complete withdrawal removes unsupported content from the managed view. The original delivery, historical drafts and private backups survive. A failed check can suspend the managed view until the next verified scan. Nothing updates while the command is stopped.
 
-The default batch is 32 groups. Ordinary readers accept 1–512 and screened readers accept 1–32. `--seconds` limits the time for starting new groups to 1–360 seconds. Inventory checks, the final group, consolidation and publication can extend the total time. Catch-up continues across batches. Use `--cycles 1` to stop after one pass and repeat the command to continue. Foreground polling waits 60 seconds by default between completed checks.
+### How turns and restarts work
+
+One worker takes a turn per ready document. Unfinished documents return behind those waiting. If a signed event arrives during a turn, the worker finishes that turn, checks the latest inventory and admits new documents before returning to the one it just served. Without an event, changes are discovered at the next scan. Catch-up starts the next pass immediately. A continuous arrival rate above processing capacity can still leave a growing backlog. Watch `pending` and `batching.unfinished` over successive passes.
+
+For example, fix the turn size at 24. A has 100 facts and B arrives with 60 during A’s second turn. The worker processes A24, A24, B24, A24, B24, A24, B12 and A4. B is complete after its third turn. Drafts and the combined view still require the usual final source and receipt checks.
+
+The local default starts at 24 facts. After five full turns, steady performance can raise the recommendation. Failures, slow runs or a drop in throughput can lower it. `--facts-per-batch 12` sets a fixed target of 12 and `--facts-per-batch auto` selects the learned value. Allowed local targets are 1–128. A byte limit can shorten a turn.
+
+For a persistent override, place an owner-only `batch-policy.json` (0600) in the profile’s private state directory after initialization. Each entry can be an integer or `"auto"`.
+
+```json
+{"models":{"local":24,"gpt-6.1-terra":12}}
+```
+
+The command option takes precedence for local rendering. The optional [paid plan](SPENDING.md) has separate limits. Status reports `batching.facts_per_batch`, `recommended`, `automatic`, `samples`, `unfinished` and `facts_checkpointed`. `processed` counts completed groups. A pass can advance several turns and finish zero groups.
+
+The private `batches.json` checkpoint holds partial readings, citation digests and scheduling order for unfinished work. Treat it as sensitive. It is replaced atomically, capped at 64 MiB and cleared of finished or superseded sections. A changed revision starts over. A failed screen withholds the entire group. The current inventory, original receipts and historical policy still decide eligibility. The separate `batch-statistics.json` stores bounded running averages and variance without retaining source text or individual timings.
+
+`--batch` defaults to 32 turns per pass. Ordinary readers accept 1–512 and screened readers accept 1–32. `--seconds` limits the time for starting new turns to 1–360 seconds. Inventory checks, the final group, consolidation and publication can extend the total time. Catch-up continues across batches. Use `--cycles 1` to stop after one pass and repeat the command to continue. Foreground polling waits 60 seconds by default between completed checks.
 
 ## Use earlier reviewed interpretations
 
@@ -199,7 +217,7 @@ aclarai --profile "$PROFILE" incremental --mode drafts --batch 8 --seconds 120
 
 Check the JSON report even when the command exits successfully. A private `incremental` check can return exit code 0 with a `held` phase. Review the `held` and `missing` counts before publishing. A command ending with `retry` returns exit code 2. For `sync`, ending with `held` or `partial` also returns exit code 2. An intermediate report from a running listener has no exit code.
 
-Read `Drafts.md` in private state. It lists immutable bundles of one to four cited pages. The renderer accepts up to 128 KiB of input and 1 MiB of combined output per group. The checkpoint records each receipt before the final rename. A failed check suspends the private links. Missing, disputed or superseded evidence loses its links. Never recreate the checkpoint to clear a hold.
+Read `Drafts.md` in private state. It lists immutable bundles of one to four cited pages. The renderer accepts up to 128 KiB of input per turn and 1 MiB of combined output per completed group. The checkpoint records each receipt before the final rename. A failed check suspends the private links. Missing, disputed or superseded evidence loses its links. Never recreate the checkpoint to clear a hold.
 
 To publish cleared revisions, start with a screened preview. This also stages any eligible new drafts.
 

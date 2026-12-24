@@ -519,6 +519,7 @@ class Ledger:
             return None, 0
 
     def invoke(self, job, prompt, send, stop, clock=time.time, sleep=time.sleep) -> str:
+        self.last_input_tokens = 0
         while True:
             if os.path.lexists(stop):
                 raise Held("stopped")
@@ -594,6 +595,7 @@ class Ledger:
                         fingerprint([self.digest, job, flight, state, ready, integrity])
                     )
                     if state == "done":
+                        self.last_input_tokens = src
                         return answer
             except Exception:
                 raise Held(

@@ -16,6 +16,22 @@ from .onboarding import (
 )
 
 
+def _facts_option(parser):
+    def size(raw):
+        if raw == "auto":
+            return raw
+        if raw.isascii() and raw.isdigit() and 1 <= int(raw) <= 128:
+            return int(raw)
+        raise argparse.ArgumentTypeError("expected auto or 1–128")
+
+    parser.add_argument(
+        "--facts-per-batch",
+        type=size,
+        metavar="auto|N",
+        help="local synthesis turn size (default adaptive, override 1–128)",
+    )
+
+
 def emit(value):
     print(json.dumps(value, ensure_ascii=False, sort_keys=True), flush=True)
 
@@ -222,8 +238,9 @@ def _add_sync(commands):
         metavar="FILE",
         help="ordinary readers only, original bound estimate with validated results",
     )
+    _facts_option(cmd)
     cmd.add_argument(
-        "--batch", type=int, default=32, help="maximum groups to process per pass"
+        "--batch", type=int, default=32, help="maximum synthesis turns per pass"
     )
     cmd.add_argument(
         "--seconds",
@@ -361,8 +378,9 @@ def main() -> int:
         choices=("track", "drafts"),
         help="track changes or also stage private drafts",
     )
+    _facts_option(handoff)
     handoff.add_argument(
-        "--batch", type=int, default=32, help="maximum bundles per pass (1–32)"
+        "--batch", type=int, default=32, help="maximum synthesis turns per pass (1–32)"
     )
     handoff.add_argument(
         "--seconds",
