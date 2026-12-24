@@ -14,7 +14,7 @@
     "wheel_sha256": "3fcaa60146cddf48887141b707816866335c63afe0547d194a604fcf57ca9443"
   },
   "aclarai-editor": {
-    "commit": "842962e64a7f9f8f07180fafd82f317b624820ca",
+    "commit": "d8eff1374580e17ec806319009207ec45b322dcc",
     "repo": "aclarai-editor",
     "sdist_sha256": "3ae4f1786030110fbdeacb88afa62a4cd6d4e581c19c1b40a23ac6ec0e43ceb0",
     "version": "0.4.2",
@@ -56,10 +56,10 @@
     "wheel_sha256": "064c828c81b012a276f6f2bc4032079c7f993ebbdb1053c540a5a6d7e003042b"
   },
   "aclarai-reasoning": {
-    "commit": "aebf9f46518b3b036f209e9461c127fd1cd95e14",
+    "commit": "8e38fe43c541d57f370f136bc159d9608d1d8b39",
     "repo": "aclarai-reasoning",
-    "sdist_sha256": "3aa32321eeed2ca2591614ac9edbaf676b059e17c98a8b0fa5b06bba6f67c5b3",
+    "sdist_sha256": "1e1fb87078c06250c10e372ec22a00d3a5838b00ae04d406f89c5e27fb592a29",
     "version": "0.4.2",
-    "wheel_sha256": "4e0524b6625dfa43ce04f033ceb96af149839526d6c01f764b8e2dbad34a8d5d"
+    "wheel_sha256": "a38cc35ac686d4bf658f807c87cb0cce389c29f356843f44855a601ad66dd5fb"
   }
 }
