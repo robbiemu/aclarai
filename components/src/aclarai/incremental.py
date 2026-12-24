@@ -187,14 +187,21 @@ class IncrementalWorkspace(WorkspaceCycle[InventoryReader]):
     def _verified_comparison(self, prior, evidence, payload) -> bool:
         """Verify the prior inputs in place, without adopting or moving a draft."""
         pending = "intent" in prior
-        if pending and (
-            prior["state"] != "pending"
-            or prior.get("renderer") != DRAFT_RENDERER
-            or "receipt" in prior
-            or "hold_reason" in prior
-            or prior.get("joined_evidence") != evidence
-        ):
-            return False
+        if pending:
+            # A campaign block suspends a completed intent. Its original
+            # revision stays held. Only a new revision can use this proof.
+            interrupted = prior["state"] == "pending" and "hold_reason" not in prior
+            suspended = (
+                prior["state"] == "hold"
+                and prior.get("hold_reason") == "campaign_parent"
+            )
+            if (
+                not (interrupted or suspended)
+                or prior.get("renderer") != DRAFT_RENDERER
+                or "receipt" in prior
+                or prior.get("joined_evidence") != evidence
+            ):
+                return False
         try:
             location, receipt = drafts.inspect_intent(
                 self.state,
@@ -429,7 +436,9 @@ class IncrementalWorkspace(WorkspaceCycle[InventoryReader]):
                     "equivalent": proof.equivalent,
                     "ambiguous": proof.ambiguous,
                 }
-            if joined_parent:
+            # Never backfill or replace the digest of an outstanding intent
+            # from a later scan, even if it selects the original revision.
+            if joined_parent and "intent" not in row:
                 row["joined_evidence"] = evidence
             if proof.turn_conflict:
                 # Do not split or replay a joined decision if a protected
@@ -491,14 +500,26 @@ class IncrementalWorkspace(WorkspaceCycle[InventoryReader]):
 
     def _parent_hold(self, row, parents) -> None:
         blockers = [p for p in parents if p["state"] in ("hold", "historical")]
-        if (
-            row["state"] == "pending"
-            and blockers
-            and all(p.get("hold_reason") == "output_too_large" for p in blockers)
-        ):
-            row.update(
-                hold_reason="parent_output_too_large", render_policy=self.render_policy
-            )
+        if row["state"] == "pending" and blockers:
+            if all(p.get("hold_reason") == "output_too_large" for p in blockers):
+                row.update(
+                    hold_reason="parent_output_too_large",
+                    render_policy=self.render_policy,
+                )
+            elif (
+                "intent" in row
+                and "joined_evidence" in row
+                and "hold_reason" not in row
+                and all(
+                    p["state"] == "hold"
+                    and p.get("hold_reason") == "turn_campaign"
+                    and p.get("campaign_members")
+                    for p in blockers
+                )
+            ):
+                # Only identified campaign conflicts on joined turns qualify.
+                # An unmarked denial or unresolved legacy conflict never does.
+                row["hold_reason"] = "campaign_parent"
         row["state"] = "hold"
 
     def _inspect(self) -> str:

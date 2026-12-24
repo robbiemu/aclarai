@@ -21,7 +21,15 @@ Stop screened workers and back up the complete private workspace and vault recei
 
 Use the same coordinated upgrade. The first sync refreshes combined views for joined turns using the verified original citations. Keep the original private drafts and receipts. A verified historical match survives the loss of an alternate and edits to other parts. A checkpoint from an early candidate may contain a turn conflict without the identity of its protected part. That turn and its comparisons stay withheld for reconciliation. A matching copy seen later cannot establish which member or members the earlier checkpoint protected. Retain the original checkpoint and campaign records. If a previous candidate already discarded this distinction, the current scan cannot reconstruct it from absent copies.
 
-If an event interrupted a completed comparison, a correction to a different part of its turn can still refresh the view. The client verifies the same comparison, parent keys, evidence digest, pinned receipt and original citations before resuming. The interrupted bundle must exist in exactly one of its private staging and final locations. If the original inputs returned and the earlier comparison finished, its verified receipt at the final location can also support a retry. Missing, duplicate or changed files keep the comparison withheld. The preview leaves private files unchanged.
+#### Interrupted comparisons
+
+When an event interrupts a completed comparison, a correction to another part of its turn can refresh the view. If a campaign match intervenes, the client records when identified campaign members were the only reason the comparison stopped. A genuine change to the protected part can then allow a new comparison. Reverting that part to its protected revision withdraws the comparison again. An earlier build may already have saved a held draft without recording the cause. These holds stay withheld for reconciliation.
+
+Before lifting a hold, the client verifies the comparison key, parent keys, evidence digest, pinned receipt and original citations. An interrupted bundle must exist in exactly one of its private staging and final locations. A completed predecessor must verify at its final location. Missing, duplicate or changed files at this check keep the comparison withheld. The preview leaves private files unchanged.
+
+A tracking pass can verify a completed predecessor and save the replacement as pending before a later pass renders it. The later pass may proceed even if that predecessor has since been edited. The replacement still goes through the normal current-source checks. The client never publishes the interrupted draft as the correction.
+
+Some pending comparisons from candidate `3de68dd` lack the `joined_evidence` digest. A sibling correction alone cannot resume them. If the original inputs return and the comparison completes verification, its final receipt can support a later correction. Preserve the checkpoint and private files while reconciling these cases.
 
 ## Coming from 0.6.1
 
