@@ -184,10 +184,78 @@ class IncrementalWorkspace(WorkspaceCycle[InventoryReader]):
             key: self.data["history"][rid] for key, rid in self.data["active"].items()
         }
 
+    def _comparison_aliases(
+        self, proof, payload, evidence, old, rows
+    ) -> tuple[set[str], bool]:
+        """Separate a changed joined parent from a change of physical citations."""
+
+        def unrendered(record) -> bool:
+            return record["state"] == "hold" and not {
+                "joined_evidence",
+                "receipt",
+                "intent",
+                "renderer",
+                "hold_reason",
+            }.intersection(record)
+
+        states = set()
+        legacy_hold = staged = False
+        for prior in rows:
+            if prior is old:
+                continue
+            state = "staged" if "intent" in prior else prior["state"]
+            if (
+                state == "hold"
+                and prior.get("hold_reason") == "joined_parent"
+                and prior["parents"] == list(proof.dependencies)
+                and "receipt" not in prior
+            ):
+                # A withheld remapping never owned a rendering. The original
+                # aliases still enforce their own receipts and freezes.
+                continue
+            if (
+                prior["key"] == proof.key
+                and prior["parents"] == list(proof.dependencies)
+                and "intent" not in prior
+            ):
+                if unrendered(prior):
+                    # Several edits may have produced identical pre-render
+                    # holds before upgrade. Require a proven staged original.
+                    legacy_hold = True
+                    continue
+                if state == "staged" and "joined_evidence" not in prior:
+                    # Earlier candidates did not persist the input digest
+                    # separately. Prove the binding from the private receipt.
+                    try:
+                        receipt = drafts.inspect(
+                            self.state, prior["key"], prior["rev"], prior["receipt"]
+                        )
+                        drafts.verify_legacy(
+                            self.state, prior["key"], prior["rev"], receipt, payload
+                        )
+                    except (ValueError, KeyError, OSError, TypeError):
+                        states.add("hold")
+                        continue
+                    prior["joined_evidence"] = evidence
+                if prior.get("joined_evidence") == evidence:
+                    if state == "staged":
+                        staged = True
+                        continue
+                    if state == "hold" and prior.get("hold_reason") == "joined_parent":
+                        continue
+            states.add(state)
+        # The previous candidate could block an unchanged citation set before
+        # rendering because a sibling changed. Never retry a receipt, a marked
+        # denial or an interrupted render through this compatibility path.
+        if legacy_hold and not staged:
+            states.add("hold")
+        return states, bool(staged and old and unrendered(old))
+
     def _classify(self, provider, tasks) -> dict[str, _Payload]:
         """Plan direct sources first, then their immediate dependency revisions."""
         d = self.data
         by_key, aliases = defaultdict(list), defaultdict(set)
+        by_equivalent = defaultdict(list)
         confirmed, live = set(d["confirmed"]), set()
         history = d["history"]
         for record in history.values():
@@ -196,6 +264,7 @@ class IncrementalWorkspace(WorkspaceCycle[InventoryReader]):
             # An alternate cannot render the same work while it is unlisted.
             state = "staged" if "intent" in record else record["state"]
             aliases[record["equivalent"]].add(state)
+            by_equivalent[record["equivalent"]].append(record)
             if record["family"] == "codex_live":
                 live.add(record["turn"])
         active: dict[str, str] = {}
@@ -242,9 +311,24 @@ class IncrementalWorkspace(WorkspaceCycle[InventoryReader]):
                 in ("pending", "staged", "frozen")
             }
             for obs in proof.observations:
+                if obs in previous_support:
+                    previous = history[previous_support[obs]]
+                    if previous["state"] == "hold" and previous["parents"] == list(
+                        parents
+                    ):
+                        # A remapped, held observation is still present. Retire
+                        # its old key without granting catch-up through moved.
+                        superseded.add(previous["key"])
                 supports[obs] = rid
             blocked = any(states[p] in ("hold", "historical") for p in parents)
             old = history.get(rid)
+            joined_parent = any(actions[p][0].joined for p in parents)
+            retry_comparison = False
+            equivalent = aliases[proof.equivalent]
+            if joined_parent and (not old or old["state"] in ("hold", "pending")):
+                equivalent, retry_comparison = self._comparison_aliases(
+                    proof, payload, evidence, old, by_equivalent[proof.equivalent]
+                )
             # A formerly pending copy may now have a completed alternate.
             # Reclassify it before allowing another render after a restart.
             retry_output = (
@@ -260,6 +344,7 @@ class IncrementalWorkspace(WorkspaceCycle[InventoryReader]):
             if (
                 old
                 and not retry_output
+                and not retry_comparison
                 and (old["state"] != "pending" or "intent" in old)
             ):
                 row = old.copy()
@@ -267,16 +352,17 @@ class IncrementalWorkspace(WorkspaceCycle[InventoryReader]):
                     row["state"] = "pending"
                     delta["changed"] += 1
             else:
-                previous_rows, equivalent = by_key[key], aliases[proof.equivalent]
-                if retry_output:
-                    # Ignore only this failed rendering. Keep other denials,
-                    # completed alternates, ambiguous copies and frozen work.
+                previous_rows = by_key[key]
+                if retry_output or retry_comparison:
+                    # Ignore only this failed revision. Preserve all other
+                    # denials, outstanding intents and frozen decisions.
                     previous_rows = [r for r in previous_rows if r is not old]
-                    equivalent = {
-                        "staged" if "intent" in r else r["state"]
-                        for r in history.values()
-                        if r is not old and r["equivalent"] == proof.equivalent
-                    }
+                    if not joined_parent:
+                        equivalent = {
+                            "staged" if "intent" in r else r["state"]
+                            for r in by_equivalent[proof.equivalent]
+                            if r is not old
+                        }
                 decision = replacement(
                     proof, previous_rows, equivalent, confirmed, live
                 )
@@ -308,6 +394,8 @@ class IncrementalWorkspace(WorkspaceCycle[InventoryReader]):
                     "equivalent": proof.equivalent,
                     "ambiguous": proof.ambiguous,
                 }
+            if joined_parent:
+                row["joined_evidence"] = evidence
             if proof.turn_conflict:
                 # Do not split or replay a joined decision if a protected
                 # part reappears. Quarantine only that turn and its dependents.
@@ -328,6 +416,14 @@ class IncrementalWorkspace(WorkspaceCycle[InventoryReader]):
                 row.pop("intent", None)
             if blocked and row["state"] in ("pending", "staged"):
                 self._parent_hold(row, [added[active[p]] for p in parents])
+            if (
+                blocked
+                and joined_parent
+                and row["state"] == "hold"
+                and "intent" not in row
+                and (not old or old["state"] != "hold")
+            ):
+                row.setdefault("hold_reason", "joined_parent")
             if row["state"] != "hold":
                 confirmed.update(proof.copies)
             if row["state"] in ("pending", "staged", "frozen"):

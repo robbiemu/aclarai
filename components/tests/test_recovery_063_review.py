@@ -101,7 +101,10 @@ def test_staged_copy_respects_later_frozen_match(tmp_path, monkeypatch, alternat
 
 
 @pytest.mark.parametrize("edit_second", [False, True])
-def test_protected_part_survives_loss_of_import(tmp_path, monkeypatch, edit_second):
+@pytest.mark.parametrize("cited", [11, 12])
+def test_protected_part_survives_loss_of_import(
+    tmp_path, monkeypatch, edit_second, cited
+):
     _join_turns(monkeypatch)
     demo = _before_baseline(tmp_path, monkeypatch)
     bank = demo.bank
@@ -109,7 +112,7 @@ def test_protected_part_survives_loss_of_import(tmp_path, monkeypatch, edit_seco
     ids = bank.identities()
     bank.baseline([ids[0], ids[2]])  # The campaign includes part 1.
     copies(bank, LIVE)
-    bank.links.append((uid(41), [uid(1), uid(11)], 41))
+    bank.links.append((uid(41), [uid(1), uid(cited)], 41))
     bank.initialize()
     assert demo.enable()["staged"] == 4 and uid(11) in demo.text()
 
@@ -126,6 +129,10 @@ def test_protected_part_survives_loss_of_import(tmp_path, monkeypatch, edit_seco
     assert report["groups"].get("hold") == result["held"] == 2
     assert result["processed"] == 0
     assert not demo.run(cycles=1)["changed"]
+    bank.texts[uid(11)] = "A different filter made the pressure consistent."
+    refreshed = demo.run(cycles=1)
+    assert refreshed["phase"] == "current" and not refreshed["missing"]
+    assert uid(11) in demo.text() and refreshed["staged"] == 4
 
 
 def _turn_pair(bank, producer, split):
@@ -322,3 +329,186 @@ def test_refresh_legacy_turn_without_touching_receipts(
     assert "The missing inputs never enter" not in text
     assert not demo.run(cycles=1)["changed"]
     assert all(p.read_bytes() == before for p, before in private.items())
+
+
+@pytest.mark.parametrize("joined", [False, True])
+def test_no_correction_from_another_document_or_another_turn(
+    tmp_path, monkeypatch, joined
+):
+    if joined:
+        _join_turns(monkeypatch)
+    demo = Demo(tmp_path, monkeypatch, screened=True)
+    bank = demo.bank
+    bank.rows += [
+        turn(3, 1, 1, 4),
+        turn(4, 1, 2, 4),
+        turn(5, 2, 3, 4),
+        turn(6, 2, 4, 4),
+    ]
+    audit = uid(5 if joined else 4)
+    bank.texts[uid(2)] = "The survey closed after ten days."
+    bank.texts[uid(3)] = (
+        "The survey looked unanimous because missing ballots were omitted."
+    )
+    bank.texts[audit] = "An audit found that the missing ballots were counted."
+    bank.links = [(uid(44), [uid(3), uid(2)], 42)]
+    assert demo.enable()["phase"] == "current"
+    pages = [
+        p.decode()
+        for p in demo.files().values()
+        if b'kind: "synthesis"' in p and uid(3).encode() in p
+    ]
+    assert len(pages) == 2
+    for page in pages:
+        assert "An omission has not been established" not in page
+        assert audit not in page
+
+
+def test_late_internal_campaign_comparison_survives_loss_of_its_aliases(
+    tmp_path, monkeypatch
+):
+    _join_turns(monkeypatch)
+    demo = _before_baseline(tmp_path, monkeypatch)
+    bank = demo.bank
+    copies(bank, IMPORTED, old=True)
+    link = (uid(80), [uid(21), uid(22)], 11)
+    bank.links = [link]
+    ids = bank.identities()
+    bank.baseline([ids[0], ids[-1]])
+    copies(bank, LIVE)
+    bank.links.clear()
+    bank.initialize()
+    assert demo.enable()["staged"] == 2
+    copies(bank, IMPORTED + LIVE, old=True)
+    bank.links = [link]
+    assert demo.run(cycles=1)["held"] == 1
+    copies(bank, LIVE)
+    bank.links.clear()
+    assert _preview(bank)["groups"]["hold"] == 1
+    assert demo.run(cycles=1)["held"] == 1 and uid(11) not in demo.text()
+
+
+@pytest.mark.parametrize("producer", ["hermes", "codex_import", "codex_live"])
+@pytest.mark.parametrize("retraction", [False, True])
+def test_correction_arriving_in_uncited_part_refreshes_comparison(
+    tmp_path, monkeypatch, producer, retraction
+):
+    _join_turns(monkeypatch)
+    demo = Demo(tmp_path, monkeypatch, screened=True)
+    bank = demo.bank
+    left, right = _turn_pair(bank, producer, True)
+    bank.links = [(uid(44), [left, uid(2)], 42)]
+    if retraction:
+        bank.texts[left] = (
+            "Adaptive retries improved continuity by 18% during brief injected failures."
+        )
+        bank.texts[uid(2)] = "The trial ran for 30 minutes."
+        correction = "The reported improvement was retracted after calibration."
+        warning = "A correction changes"
+    else:
+        bank.texts[left] = (
+            "The survey looked unanimous because missing ballots were omitted."
+        )
+        bank.texts[uid(2)] = "The survey closed after ten days."
+        correction = "An audit found that the missing ballots were counted."
+        warning = "An omission has not been established."
+    demo.enable()
+    original = demo.files()
+    for _ in range(2):
+        bank.texts[right] = correction
+        assert not _preview(bank)["groups"].get("hold")
+        result = demo.run(cycles=1)
+        assert result["changed"] and not result["held"]
+        (comparison,) = (
+            page.decode()
+            for page in demo.files().values()
+            if b'kind: "synthesis"' in page
+            and left.encode() in page
+            and uid(2).encode() in page
+        )
+        assert right in comparison and warning in comparison
+        assert not demo.run(cycles=1)["changed"]
+        del bank.texts[right]
+        assert demo.run(cycles=1)["changed"] and demo.files() == original
+
+
+def test_edit_to_uncited_sibling_keeps_frozen_comparison(tmp_path, monkeypatch):
+    _join_turns(monkeypatch)
+    demo = _before_baseline(tmp_path, monkeypatch)
+    bank = demo.bank
+    copies(bank, IMPORTED, old=True)
+    link = (uid(80), [uid(21), uid(1)], 11)
+    bank.links = [link]
+    ids = bank.identities()
+    bank.baseline([ids[0], ids[-1]])
+    copies(bank, LIVE)
+    bank.links = [(uid(44), [uid(11), uid(1)], 11)]
+    bank.initialize()
+    assert demo.enable()["frozen"] == 1
+    copies(bank, IMPORTED + LIVE, old=True)
+    bank.links.append(link)
+    assert demo.run(cycles=1)["frozen"] == 2
+    copies(bank, LIVE)
+    bank.links.pop()
+    bank.texts[uid(12)] = "The test lasted a third day."
+    assert _preview(bank)["groups"]["frozen"] == 2
+    result = demo.run(cycles=1)
+    assert result["frozen"] == 2 and not result["held"]
+    assert uid(11) in demo.text() and uid(1) not in demo.text()
+
+
+@pytest.mark.parametrize("tamper", [False, True])
+def test_upgrade_held_comparison_requires_intact_prior_citations(
+    tmp_path, monkeypatch, tamper
+):
+    from aclarai.incremental import IncrementalWorkspace
+
+    _join_turns(monkeypatch)
+    demo = Demo(tmp_path, monkeypatch, screened=True)
+    bank = demo.bank
+    left, right = _turn_pair(bank, "hermes", True)
+    bank.links = [(uid(44), [left, uid(2)], 42)]
+    bank.texts[left] = (
+        "The survey looked unanimous because missing ballots were omitted."
+    )
+    bank.texts[uid(2)] = "The survey closed after ten days."
+    classify = IncrementalWorkspace._classify
+
+    def prior_classify(self, provider, tasks):
+        result = classify(self, provider, tasks)
+        for record in self.data["history"].values():
+            record.pop("joined_evidence", None)
+        return result
+
+    with monkeypatch.context() as old:
+        old.setattr(IncrementalWorkspace, "_classify", prior_classify)
+        old.setattr(
+            IncrementalWorkspace,
+            "_comparison_aliases",
+            lambda _self, _proof, _payload, _evidence, _old, rows: (
+                {r["state"] for r in rows},
+                False,
+            ),
+        )
+        demo.enable()
+        bank.texts[right] = (
+            "A different filter increased resistance at lower temperatures."
+        )
+        assert demo.run(cycles=1)["held"] == 1
+        bank.texts[right] = "An audit found that the missing ballots were counted."
+        assert demo.run(cycles=1)["held"] == 1
+    root = bank.state / "drafts"
+    if tamper:
+        page = next(
+            p
+            for p in root.rglob("*.md")
+            if left in p.read_text() and uid(2) in p.read_text()
+        )
+        page.write_text(page.read_text() + "Manual change")
+    before = {p: p.read_bytes() for p in root.rglob("*") if p.is_file()}
+    assert _preview(bank)["groups"].get("hold", 0) == int(tamper)
+    result = demo.run(cycles=1)
+    assert result["processed"] == int(not tamper)
+    assert result["held"] == int(tamper)
+    assert all(p.read_bytes() == content for p, content in before.items())
+    assert demo.run(cycles=1)["processed"] == 0

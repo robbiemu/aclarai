@@ -19,7 +19,7 @@ Stop screened workers and back up the complete private workspace and vault recei
 
 ### Upgrading an earlier 0.6.3 candidate
 
-Use the same coordinated upgrade. The first sync refreshes combined views for joined turns using the verified original citations. Keep the original private drafts and receipts. A verified historical match survives the loss of an alternate and edits to other parts. A checkpoint from an early candidate may contain a turn conflict without the identity of its protected part. That turn stays withheld until the campaign match can be identified again. Review any historical overlap if the earlier candidate never recorded the conflict.
+Use the same coordinated upgrade. The first sync refreshes combined views for joined turns using the verified original citations. Keep the original private drafts and receipts. A verified historical match survives the loss of an alternate and edits to other parts. A checkpoint from an early candidate may contain a turn conflict without the identity of its protected part. That turn stays withheld until the original conflicting revision and its matching campaign copy can be verified together. Restoring only an edited variant may be insufficient. Review any historical overlap if the earlier candidate never recorded the conflict.
 
 ## Coming from 0.6.1
 
