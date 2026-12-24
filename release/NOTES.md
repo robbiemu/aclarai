@@ -4,7 +4,9 @@ Read summaries across exported AI conversations and follow each point to a speak
 
 ## Resume long Hindsight documents
 
-A source can now span several synthesis turns. The client saves unfinished work privately, shares turns between eligible documents and verifies the complete group before publishing. Existing verified work, frozen deliveries and historical review decisions survive the upgrade. Install the matching reader and administrator extension to lift the old whole-document cutoff.
+A source can now span several synthesis turns. The client saves unfinished work privately, shares turns between eligible documents and verifies the complete group before publishing. Existing verified work, frozen deliveries and historical review decisions survive the upgrade. Stop all screened listeners and workers before upgrading the screening server. Take a cold backup of the profiles, private workspaces, checkpoints, receipts and managed files. Upgrade the administrator extension and every matching client and reader to 0.6.2. Restart processing only after both sides are upgraded. An older client can permanently hold a large document admitted by the new server. Upgrading the client later preserves that hold.
+
+The client combines classifications across turns before rendering source and concept pages. Sync reports staged and published counts and the time of the last verified refresh. The managed view can remain suspended during catch-up. Screened drafts that exceed the combined 1 MiB limit report a size hold.
 
 The default local batch size adapts from bounded statistics. Use `--facts-per-batch` to override it. Existing paid approvals retain their exact requests and ceilings. See `components/SYNC.md`, `components/SPENDING.md` and `docs/migration.md` in the kit.
 
@@ -46,6 +48,6 @@ Open `Vault/aclarai/Index.md`. Two chats about a school rain garden produce elev
 - Select `neo4j.txt` for an initialized graph partition, `extraction.txt` for the optional Claimify API or `full.txt` for all client capabilities. The server extension remains a separate administrator installation.
 - From 0.4.0 chat workspaces run `aclarai review` and inspect the new preview before publishing again. The previous preview stays private.
 - After a settled reader pass, check `library` in `aclarai status`. Open `Aclarai Generated/` under scratch for workspaces created with 0.4.1 or later. If the path starts with `previews/`, open it under private state. This preserves older links to individual scratch files.
-- The 0.6.2 client uses aclarai-obsidian 0.5.1. The Hindsight reader and administrator extension move to 0.6.2. Reasoning and editor stay at 0.4.1. Contracts, import, Neo4j and Claimify stay at 0.4.0. All use contract API 1. Keep a verified cold backup, reconcile any API ledger and retain the previous environment for rollback.
+- The 0.6.2 client uses aclarai-obsidian 0.5.1. The Hindsight reader and administrator extension move to 0.6.2. Reasoning and editor move to 0.4.2. The editor update matches its exact reasoning dependency. Contracts, import, Neo4j and Claimify stay at 0.4.0. All use contract API 1. Keep a verified cold backup, reconcile any API ledger and retain the previous environment for rollback.
 
 The verified kit includes `docs/chat-exports.md`, `docs/migration.md` and a reader guide in `components/README.md`. The manifest records the matching [host source](https://github.com/robbiemu/aclarai) commit. The release asset set includes the source distribution, wheel, offline kit, compatibility manifest and `SHA256SUMS`.

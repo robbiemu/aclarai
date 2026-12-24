@@ -7,6 +7,7 @@ import math
 import os
 import time
 from pathlib import Path
+from time import time as wall_time
 from typing import Any
 
 from aclarai_contracts import Scope
@@ -218,6 +219,40 @@ class Session:
                 "reason": "withdrawal_unverified_check_folder_and_receipts",
             }
 
+    def _visibility(
+        self, *, staged=None, suspended=False, refreshed=False
+    ) -> dict[str, Any]:
+        """One replaceable progress snapshot, never an authorization source."""
+        path = self.root / "refresh.json"
+        previous = None
+        info: dict[str, Any] = {}
+        try:
+            if os.path.lexists(path):
+                saved = _read(path)
+                previous = _record(saved)
+                if saved["target"] == self.target:
+                    info = saved
+            if staged is not None:
+                info = {
+                    "target": self.target,
+                    "staged": staged,
+                    "last_refresh": int(wall_time())
+                    if refreshed
+                    else info.get("last_refresh"),
+                }
+                if previous != _record(info):
+                    atomic_file(self.root, path, _record(info), previous)
+        except (ValueError, OSError, TypeError, KeyError):
+            # Missing diagnostics must never block a withdrawal.
+            info = {}
+        count = staged if staged is not None else info.get("staged")
+        return {
+            "staged": count,
+            "published": 0 if suspended else count,
+            "awaiting_publication": count if suspended else 0,
+            "last_refresh": info.get("last_refresh"),
+        }
+
     def offline(self, *, suspend=False, revoke=False) -> dict[str, object]:
         """A missing receipt must never grant ownership of a folder."""
         empty = render_updates(Scope("hindsight", "updates"), (), suspended=True)
@@ -231,14 +266,13 @@ class Session:
             report = self._install(
                 empty, dry=False, guard=self._running if suspend else None
             )
+        suspended = missing or report["action"] == "unchanged" or suspend or revoke
         return {
+            **self._visibility(suspended=suspended),
             "phase": "revoked" if revoke else "status",
             "enabled": self.active,
             "current": False,
-            "suspended": missing
-            or report["action"] == "unchanged"
-            or suspend
-            or revoke,
+            "suspended": suspended,
             "changed": report["changed"],
             "index": report["index"],
         }
@@ -246,6 +280,10 @@ class Session:
     def catching_up(self, summary) -> dict[str, object]:
         if self.args.run:
             self.offline(suspend=True)
+            summary.update(
+                self._visibility(staged=summary["staged"], suspended=True),
+                suspended=True,
+            )
         return {**summary, "phase": "catching_up", "current": False}
 
     def finish(self, version, pages, kinds, summary, verify) -> dict[str, object]:
@@ -297,6 +335,7 @@ class Session:
         )
         return {
             **result,
+            **self._visibility(staged=summary["staged"], refreshed=True),
             "phase": "partial" if partial else "current",
             "enabled": True,
             "current": not partial,

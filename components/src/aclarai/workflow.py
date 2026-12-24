@@ -415,9 +415,9 @@ class WorkspaceCycle(Protocol[_Reader]):
             run = Batch(inv, self._version(inv), dict(work(inv)))
             self._prepare(run, provider)
             self.save()
-            run.started = time.monotonic()
             attempts = 0
             run.rotation = self._rotation(run)
+            run.started = time.monotonic()
             for key in run.rotation if run.rotation is not None else run.queue:
                 if attempts >= batch or self.stop.exists() or self._expired(run):
                     break
@@ -426,19 +426,22 @@ class WorkspaceCycle(Protocol[_Reader]):
                 attempts += 1
                 try:
                     payload = run.tasks[key]
+                    turn = (
+                        run.rotation.window(key, payload)
+                        if run.rotation is not None
+                        else payload
+                    )
                     expected = (
-                        payload.citations
-                        if isinstance(payload, Page)
-                        else tuple(e.ref for e in payload)
+                        turn.citations
+                        if isinstance(turn, Page)
+                        else tuple(e.ref for e in turn)
                     )
                     if not self._verified(provider, expected):
                         self._stale()
                         raise Held("changed before publication")
                     run.verified.update(expected)
                     if run.rotation is not None and not run.rotation.advance(
-                        key,
-                        payload,
-                        self.references,
+                        key, turn, self.references
                     ):
                         continue
                     self._deliver(run, provider, key, payload, expected)
@@ -476,7 +479,8 @@ class Workspace(WorkspaceCycle[Knowledge]):
         self.journal = JournalStore(profile.scope, self.state)
 
     def __enter__(self) -> Self:
-        self.lock = (self.state / "lock").open("a+")
+        flags = os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK
+        self.lock = os.fdopen(os.open(self.state / "lock", flags, 0o600), "r+b")
         try:
             fcntl.flock(self.lock, fcntl.LOCK_EX)
             self.data = self.read()

@@ -18,6 +18,7 @@ from typing import Any, NotRequired, TypedDict, cast
 
 from aclarai_contracts import Evidence, Inventory, Ref, Scope, to_dict
 from aclarai_obsidian import canonical
+from aclarai_reasoning import requires_correction
 
 from .api_policy import (
     INPUT,
@@ -28,11 +29,11 @@ from .api_policy import (
     request_settings,
     reserve_cost,
 )
-from .batches import Readings, corrected, ordered
+from .batches import Readings, ordered
 from .handoff import load
 from .profile import Profile, component, intact
 from .sizing import MAX_MODEL, Sizing, check_size
-from .spending import Ledger, bind
+from .spending import Ledger, UnreservedPlanChanged, bind
 from .workflow import Held, fingerprint, revision, scan, token, work
 
 FIELDS = ["text", "conditions"]
@@ -169,7 +170,7 @@ def _rotation(tasks: _Tasks) -> list[str]:
     return jobs
 
 
-def _advice(profile, policy, simulation=False):
+def _advice(profile, policy, simulation=False) -> Sizing:
     return Sizing(
         profile.state,
         MODEL,
@@ -179,24 +180,38 @@ def _advice(profile, policy, simulation=False):
     )
 
 
-def _campaign(profile, inventory, policy, *, simulation=False, initialize=False):
+def _campaign(
+    profile, inventory, policy, *, simulation=False, initialize=False
+) -> tuple[_Manifest, _Tasks]:
     """Resolve once. The ledger binds the count and *every* resulting prompt."""
-    from aclarai_obsidian import atomic_file
-
     _policy(policy)
     path = profile.state / "campaign-batch.json"
+    target = None
     if os.path.lexists(path):
         target = load(path)["facts_per_batch"]
         if type(target) is not int:
             raise Held("invalid campaign batch")
         check_size(target, MAX_MODEL)
-    elif os.path.lexists(profile.state / "spending.sqlite") or not initialize:
-        # Reproduce the exact pre-batching estimate, even its exclusions.
-        return prepare(inventory, policy, simulation=simulation, legacy=True)
-    else:
-        target = _advice(profile, policy, simulation).target
-        profile.state.mkdir(mode=0o700, parents=True, exist_ok=True)
-        atomic_file(profile.state, path, canonical({"facts_per_batch": target}), None)
+    if not initialize or os.path.lexists(profile.state / "spending.sqlite"):
+        # Reopen exactly the approved split, including legacy exclusions.
+        old, tasks = prepare(
+            inventory,
+            policy,
+            simulation=simulation,
+            target=target,
+            legacy=target is None,
+        )
+        if not initialize:
+            return old, tasks
+        try:
+            bind(profile, old)
+        except UnreservedPlanChanged:
+            # The initializing bind rechecks the reservation state under
+            # the ledger transaction and rotates the campaign nonce.
+            pass
+        else:
+            return old, tasks
+    target = _advice(profile, policy, simulation).target
     return prepare(inventory, policy, simulation=simulation, target=target)
 
 
@@ -248,7 +263,7 @@ def prepare(
             continue
         chunks = list(_chunks(records, target))
         if sum(map(len, chunks)) != len(records) or (
-            len(chunks) > 1 and corrected(records)
+            len(chunks) > 1 and requires_correction(records)
         ):
             exclude("insufficient or oversized input")
             continue
@@ -360,7 +375,19 @@ def estimate(
     manifest, _ = _campaign(
         profile, inventory, policy, simulation=simulation, initialize=True
     )
-    return bind(profile, manifest, initialize=True)
+    if "campaign" in manifest:
+        return manifest
+    bound = bind(profile, manifest, initialize=True)
+    # Never change a split hint until the ledger has accepted the estimate.
+    # A missing hint cannot authorize a dispatch against a different digest.
+    path = profile.state / "campaign-batch.json"
+    previous = canonical(load(path)) if os.path.lexists(path) else None
+    updated = canonical({"facts_per_batch": bound["facts_per_batch"]})
+    if previous != updated:
+        from aclarai_obsidian import atomic_file
+
+        atomic_file(profile.state, path, updated, previous)
+    return bound
 
 
 @dataclass(frozen=True)

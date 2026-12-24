@@ -22,8 +22,8 @@ classifiers = [
 dependencies = [
     "aclarai-contracts==0.4.0",
     "aclarai-import==0.4.0",
-    "aclarai-reasoning==0.4.1",
-    "aclarai-editor==0.4.1",
+    "aclarai-reasoning==0.4.2",
+    "aclarai-editor==0.4.2",
     "aclarai-obsidian==0.5.1",
 ]
 

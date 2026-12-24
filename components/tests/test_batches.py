@@ -33,6 +33,13 @@ def calls(monkeypatch):
         calls.append([e.ref.unit_id for e in items])
         return actual(items, **kw)
 
+    classify = aclarai_reasoning.analyze_batch
+
+    def track_batch(items):
+        calls.append([e.ref.unit_id for e in items])
+        return classify(items)
+
+    monkeypatch.setattr(aclarai_reasoning, "analyze_batch", track_batch)
     monkeypatch.setattr(aclarai_reasoning, "synthesize", capture)
     return calls
 
@@ -68,7 +75,7 @@ def test_long_document_stages_privately_then_sync_reuses_it(
     assert demo.bank.command("drafts", batch=1)["listed"] == 1
     demo.enable()
     assert len(calls) == 2
-    assert "citations 1–24" in demo.text() and "citations 25–48" in demo.text()
+    assert all(uid(i) in demo.text() for i in range(500, 548))
     assert demo.run()["processed"] == 0 and len(calls) == 2
 
 
@@ -121,7 +128,7 @@ def test_event_interrupt_yields_after_the_running_turn(tmp_path, monkeypatch):
     demo.bank.rows = demo.bank.rows[:1] + document(500, 72)
     demo.bank.links = []
     calls = []
-    original = aclarai_reasoning.synthesize
+    original = aclarai_reasoning.analyze_batch
 
     def arrive(items, **kw):
         calls.append(items[0].ref.unit_id)
@@ -129,7 +136,14 @@ def test_event_interrupt_yields_after_the_running_turn(tmp_path, monkeypatch):
             demo.bank.rows.extend(document(700, 10, 41))
         return original(items, **kw)
 
-    monkeypatch.setattr(aclarai_reasoning, "synthesize", arrive)
+    single = aclarai_reasoning.synthesize
+
+    def short(items, **kw):
+        calls.append(items[0].ref.unit_id)
+        return single(items, **kw)
+
+    monkeypatch.setattr(aclarai_reasoning, "synthesize", short)
+    monkeypatch.setattr(aclarai_reasoning, "analyze_batch", arrive)
     first = demo.once(incoming=lambda: len(calls) == 2)
     assert first["phase"] == "catching_up" and not demo.bank.bundles()
     assert demo.once()["phase"] == "preview"
@@ -263,7 +277,10 @@ def test_cross_batch_correction_suppresses_the_disputed_interpretation(bank):
     bank.texts[uid(501)] = "An audit found that the missing ballots were counted."
     assert bank.command("drafts")["listed"] == 1
     text = " ".join(f.read_text() for f in bank.bundles()[0].parent.glob("*.md"))
-    assert "Conflicting accounts" in text and "looked unanimous" not in text
+    assert (
+        "Conflicting accounts" in text
+        and "An omission has not been established" in text
+    )
 
 
 def test_serialized_size_shortens_turn_without_losing_facts(bank, calls):

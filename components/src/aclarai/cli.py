@@ -17,7 +17,7 @@ from .onboarding import (
 
 
 def _facts_option(parser):
-    def size(raw):
+    def size(raw: str) -> str | int:
         if raw == "auto":
             return raw
         if raw.isascii() and raw.isdigit() and 1 <= int(raw) <= 128:

@@ -122,6 +122,10 @@ def bind(profile: Profile, manifest: _Manifest, *, initialize=False) -> _Manifes
         return manifest
 
 
+class UnreservedPlanChanged(Held):
+    """The caller may estimate a replacement but cannot reuse the approval."""
+
+
 class Ledger:
     """One flight per campaign. Unknown bills retain the full reservation."""
 
@@ -246,8 +250,12 @@ class Ledger:
             ):
                 raise Held("missing campaign or incomplete accounting")
             if row[0] != self.digest:
-                if not initialize or row[2:] != (0, 0):
+                if row[2:] != (0, 0):
                     raise Held("campaign scope, rates or inputs changed")
+                if not initialize:
+                    raise UnreservedPlanChanged(
+                        "campaign scope, rates or inputs changed"
+                    )
                 # Even going from A to B and back to A invalidates A's approval.
                 self.nonce = secrets.token_hex(24)
                 fields["campaign"] = fingerprint(

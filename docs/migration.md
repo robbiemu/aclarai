@@ -2,7 +2,7 @@
 
 ## Choose the matching 0.6.2 installation
 
-Use a fresh environment and the [verified kit](../release/OFFLINE.md). The 0.6.2 client uses aclarai-obsidian 0.5.1. The Hindsight reader and administrator extension move to 0.6.2. Reasoning and editor stay at 0.4.1. Contracts, import, Neo4j and Claimify stay at 0.4.0. All use contract API 1. The two earlier 0.3.0 builds had different uses. Identify your workspace by its profile and files before switching.
+Use a fresh environment and the [verified kit](../release/OFFLINE.md). The 0.6.2 client uses aclarai-obsidian 0.5.1. The Hindsight reader and administrator extension move to 0.6.2. Reasoning and editor move to 0.4.2. The editor update matches its exact reasoning dependency. Contracts, import, Neo4j and Claimify stay at 0.4.0. All use contract API 1. The two earlier 0.3.0 builds had different uses. Identify your workspace by its profile and files before switching.
 
 | Earlier use | Kit file | Workspace action |
 | --- | --- | --- |
@@ -15,11 +15,11 @@ Hindsight moved out of the default installation. An explicit reader profile with
 
 ## Coming from 0.6.1
 
-Stop the listener between turns and take a cold backup of the original profile, workspace, receipts and managed files. Upgrade the screened Hindsight administrator extension and reader together to 0.6.2. A 0.6.0 extension can still exclude a long document before the worker sees it.
+Stop all screened listeners and workers before upgrading the screening server. Take a cold backup of the profiles, private workspaces, checkpoints, receipts and managed files. Upgrade the administrator extension and every matching client and reader to 0.6.2. Restart processing only after both sides are upgraded. An older client can permanently hold a large document admitted by the new server. Upgrading the client later preserves that hold. A 0.6.0 extension can still exclude a long document before the worker sees it.
 
-Keep the same state directory, profile and destination. Skip initialization. Inspect `sync --status` or `incremental --status`, then repeat the approved command. The first verified inventory can recover eligible sessions excluded only by aggregate size. Older unmatched records remain under historical review. Frozen groups keep their original treatment. Pending work resumes from verified sections and completed drafts keep their exact receipt.
+Keep the same state directory, profile and destination. Skip initialization. Inspect `sync --status` or `incremental --status`, then repeat the approved command. The first verified inventory can recover eligible sessions excluded only by aggregate size. Older unmatched records remain under historical review. Frozen groups keep their original treatment. Pending work resumes from matching fact classifications and completed drafts keep their exact receipt.
 
-Retain the whole private state, including outstanding campaign reservations. An old estimate still uses its original request set. A future estimate with different coverage needs separate approval. To roll back, stop the worker and restore the matching cold backup and packages together. Never roll back a spending ledger past an actual request.
+Retain the whole private state, including outstanding campaign reservations. An old estimate still uses its original request set. A changed plan can replace an unused estimate and needs fresh approval. Once any request is reserved, keep the original plan and reconcile it before considering other work. To roll back, stop the worker and restore the matching cold backup and packages together. Never roll back a spending ledger past an actual request.
 
 ## Coming from 0.6.0
 

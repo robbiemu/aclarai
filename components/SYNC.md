@@ -4,6 +4,10 @@ A new result can change what you know about a project. Suppose two trials report
 
 Open **`Aclarai Updates/Aclarai-Updates.md`** in Obsidian. Subjects give the overview. Topics suggest questions to check. Concepts connect related examples where the evidence supports a common idea. Syntheses cover individual findings and comparisons. These pages use distinct `live-` filenames. Your chat collection and any earlier one-time delivery stay in their original folders.
 
+## Upgrade a screened installation
+
+Stop all screened listeners and workers before upgrading the screening server. Take a cold backup of the profiles, private workspaces, checkpoints, receipts and managed files. Upgrade the administrator extension and every matching client and reader to 0.6.2. Restart processing only after both sides are upgraded. An older client can permanently hold a large document admitted by the new server. Upgrading the client later preserves that hold.
+
 ## Choose what to publish
 
 | If you have | Use | What appears in the folder |
@@ -122,9 +126,29 @@ For a persistent override, place an owner-only `batch-policy.json` (0600) in the
 
 The command option takes precedence for local rendering. The optional [paid plan](SPENDING.md) has separate limits. Status reports `batching.facts_per_batch`, `recommended`, `automatic`, `samples`, `unfinished` and `facts_checkpointed`. `processed` counts completed groups. A pass can advance several turns and finish zero groups.
 
-The private `batches.json` checkpoint holds partial readings, citation digests and scheduling order for unfinished work. Treat it as sensitive. It is replaced atomically, capped at 64 MiB and cleared of finished or superseded sections. A changed revision starts over. A failed screen withholds the entire group. The current inventory, original receipts and historical policy still decide eligibility. The separate `batch-statistics.json` stores bounded running averages and variance without retaining source text or individual timings.
+The private `batches.json` checkpoint stores fact classifications, evidence digests and the order of waiting documents, including documents that have yet to start. Before rendering, the client checks that the parts cover the ordered source exactly. It combines the classifications across turns so even a one-fact tail can add context, qualify an earlier finding or contribute to a shared concept. Reviewed text stays attached to its approved range of citations. Treat it as sensitive. It is replaced atomically, capped at 64 MiB and cleared of finished or superseded sections. A changed revision starts over. A failed screen withholds the entire group. The current inventory, original receipts and historical policy still decide eligibility. The separate `batch-statistics.json` stores bounded running averages and variance without retaining source text or individual timings.
 
 `--batch` defaults to 32 turns per pass. Ordinary readers accept 1–512 and screened readers accept 1–32. `--seconds` limits the time for starting new turns to 1–360 seconds. Inventory checks, the final group, consolidation and publication can extend the total time. Catch-up continues across batches. Use `--cycles 1` to stop after one pass and repeat the command to continue. Foreground polling waits 60 seconds by default between completed checks.
+
+### What reaches the vault
+
+A completed group can wait for the rest of the library. During catch-up, an approved worker suspends the managed view so readers cannot follow withdrawn evidence or broken links. In the example above, B finishes on turn seven and waits for A. Both appear together after the final verification. A sustained backlog can keep the view suspended even as individual groups finish.
+
+Check the run report or `sync --status`. The last recorded `staged` count includes groups ready for publication. While `suspended` is true, `published` is zero and `awaiting_publication` counts the staged groups. `last_refresh` gives the time in Unix seconds of the latest successful verified refresh, including an unchanged view. Missing progress data can appear as `null`. Offline status reads local receipts and diagnostics without checking the bank.
+
+Screened private drafts have a combined limit of 1 MiB per group, including headers and citations. `output_too_large` counts groups held for size. Compare `largest_rejected_bytes` with `output_limit_bytes`. A rejection before rendering reports a lower bound from the mandatory citations. A later rejection reports the complete rendered size. Changing the explicit local sizing policy or upgrading the renderer or limit lets the worker recheck these groups and affected dependants. Automatic fluctuations do not trigger repeated retries. Changing the turn size alone usually leaves the same final size. Keep all receipts and holds intact. A larger output still needs a renderer or limit change.
+
+### Which commands use fact turns
+
+| Workflow | Unit of work in 0.6.2 |
+| --- | --- |
+| Hindsight `sync`, including screened updates and reviewed campaigns | New local analysis uses fact turns. The client replays approved responses within their original request boundaries. |
+| `incremental --mode drafts` | New private analysis uses fact turns. Tracking alone does no synthesis. |
+| Hindsight and Neo4j scratch `backfill`, `resume` and `follow` | `--batch` counts whole groups. Verification may render a whole group again. |
+| One-time delivery planning and delivery | Publication checks use whole groups. |
+| Optional chat writing | Each draft has separate limits of 24 spans and 12,000 serialized bytes. |
+
+The local turn size bounds new fact analysis. Reading a complete inventory, checking an existing receipt, rebuilding an older verified draft for the combined view, combining the analyses and validating the final library can still require a whole source or collection.
 
 ## Use earlier reviewed interpretations
 

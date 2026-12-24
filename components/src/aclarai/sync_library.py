@@ -99,13 +99,12 @@ class ReaderUpdates(WorkspaceCycle[Knowledge]):
         }
         run.queue = [k for k, key in self.keys.items() if key not in self.cache.pins]
 
-    def _rotation(self, run):
+    def _rotation(self, run) -> Rotation:
         return Rotation(
             self.session.state,
             run,
             override=getattr(self.session.args, "facts_per_batch", None),
             interrupt=getattr(self.session.args, "incoming", None),
-            skip=self.readings,
         )
 
     def _expired(self, run: Batch) -> bool:
@@ -147,6 +146,7 @@ class ReaderUpdates(WorkspaceCycle[Knowledge]):
             "processed": run.done,
             "pending": remaining,
             "groups": len(run.tasks),
+            "staged": len(run.tasks) - remaining,
             "assisted_groups": len(self.readings),
         }
         if remaining:
@@ -238,7 +238,11 @@ class ScreenedUpdates(IncrementalWorkspace):
         if run.rotation.interrupted:
             # Re-scan immediately. Pending intents are private until rechecked.
             return self.session.catching_up(
-                {"processed": run.done, "pending": len(run.queue) - run.done}
+                {
+                    "processed": run.done,
+                    "pending": len(run.queue) - run.done,
+                    "staged": self.status()["staged"],
+                }
             )
         status = super()._finish(run, provider)
         summary = {
@@ -247,6 +251,9 @@ class ScreenedUpdates(IncrementalWorkspace):
                 "processed",
                 "pending",
                 "held",
+                "output_too_large",
+                "output_limit_bytes",
+                "largest_rejected_bytes",
                 "missing",
                 "frozen",
                 "blocked",

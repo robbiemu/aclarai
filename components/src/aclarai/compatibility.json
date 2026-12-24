@@ -29,11 +29,14 @@
     "aclarai-reasoning": {
       "repo": "aclarai-reasoning",
       "path": ".",
-      "version": "0.4.1",
-      "tag": "v0.4.1",
+      "version": "0.4.2",
+      "tag": "v0.4.2",
       "module": "aclarai_reasoning",
       "callables": [
         "synthesize",
+        "analyze_batch",
+        "finish_batches",
+        "requires_correction",
         "originals",
         "observation_support",
         "compare",
@@ -110,8 +113,8 @@
     "aclarai-editor": {
       "repo": "aclarai-editor",
       "path": ".",
-      "version": "0.4.1",
-      "tag": "v0.4.1",
+      "version": "0.4.2",
+      "tag": "v0.4.2",
       "module": "aclarai_editor",
       "callables": [
         "plan_edits"
