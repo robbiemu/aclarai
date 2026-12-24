@@ -184,9 +184,10 @@ class IncrementalWorkspace(WorkspaceCycle[InventoryReader]):
             key: self.data["history"][rid] for key, rid in self.data["active"].items()
         }
 
-    def _verified_comparison_intent(self, prior, evidence, payload) -> bool:
-        """Check an interrupted comparison in place without making it active."""
-        if (
+    def _verified_comparison(self, prior, evidence, payload) -> bool:
+        """Verify the prior inputs in place, without adopting or moving a draft."""
+        pending = "intent" in prior
+        if pending and (
             prior["state"] != "pending"
             or prior.get("renderer") != DRAFT_RENDERER
             or "receipt" in prior
@@ -196,8 +197,14 @@ class IncrementalWorkspace(WorkspaceCycle[InventoryReader]):
             return False
         try:
             location, receipt = drafts.inspect_intent(
-                self.state, prior["key"], prior["rev"], prior["intent"]
+                self.state,
+                prior["key"],
+                prior["rev"],
+                prior["intent" if pending else "receipt"],
             )
+            # Only an interrupted rename may leave the bundle in staging.
+            if not pending and location != self.state:
+                return False
             drafts.verify_legacy(location, prior["key"], prior["rev"], receipt, payload)
         except (ValueError, KeyError, OSError, TypeError):
             return False
@@ -207,84 +214,76 @@ class IncrementalWorkspace(WorkspaceCycle[InventoryReader]):
         self, proof, payload, evidence, old, rows
     ) -> tuple[set[str], bool]:
         """Separate a changed joined parent from a change of physical citations."""
+        parents = list(proof.dependencies)
 
         def unrendered(record) -> bool:
-            return record["state"] == "hold" and not {
-                "receipt",
-                "intent",
-                "renderer",
-                "hold_reason",
-            }.intersection(record)
+            return (
+                record["state"] == "hold"
+                and record["key"] == proof.key
+                and record["parents"] == parents
+                and record.get("joined_evidence", evidence) == evidence
+                and not {"receipt", "intent", "renderer", "hold_reason"}.intersection(
+                    record
+                )
+            )
 
+        # An interrupted revision can finish during a temporary revert. Its
+        # receipt then replaces the intent as proof for a later retry.
+        recovering = any(unrendered(row) for row in rows)
         states = set()
-        legacy_hold = staged = False
-        intent_hold = completed_intent = False
+        staged = completed_intent = False
         for prior in rows:
-            if prior is old:
+            if prior is old or unrendered(prior):
                 continue
             state = "staged" if "intent" in prior else prior["state"]
             if (
                 state == "hold"
                 and prior.get("hold_reason") == "joined_parent"
-                and prior["parents"] == list(proof.dependencies)
+                and prior["parents"] == parents
                 and "receipt" not in prior
             ):
                 # A withheld remapping never owned a rendering. The original
                 # aliases still enforce their own receipts and freezes.
                 continue
-            if prior["key"] == proof.key and prior["parents"] == list(
-                proof.dependencies
-            ):
+            if prior["key"] == proof.key and prior["parents"] == parents:
                 if "intent" in prior:
                     # A notification can interrupt the final recheck. Only
                     # identical verified inputs may proceed to fresh delivery.
-                    if self._verified_comparison_intent(prior, evidence, payload):
+                    if self._verified_comparison(prior, evidence, payload):
                         completed_intent = True
                     else:
                         states.add("hold")
                     continue
-                if unrendered(prior):
-                    # Multiple edits can leave several pre-render holds.
-                    # Require proof appropriate to the checkpoint generation.
-                    if "joined_evidence" not in prior:
-                        legacy_hold = True
-                        continue
-                    if prior["joined_evidence"] == evidence:
-                        intent_hold = True
-                        continue
-                if state == "staged" and "joined_evidence" not in prior:
-                    # Earlier candidates did not persist the input digest
-                    # separately. Prove the binding from the private receipt.
-                    try:
-                        receipt = drafts.inspect(
-                            self.state, prior["key"], prior["rev"], prior["receipt"]
-                        )
-                        drafts.verify_legacy(
-                            self.state, prior["key"], prior["rev"], receipt, payload
-                        )
-                    except (ValueError, KeyError, OSError, TypeError):
-                        states.add("hold")
-                        continue
-                    prior["joined_evidence"] = evidence
-                if prior.get("joined_evidence") == evidence:
-                    if state == "staged":
-                        staged = True
-                        continue
-                    if state == "hold" and prior.get("hold_reason") == "joined_parent":
-                        continue
+                if (
+                    state == "staged"
+                    and prior.get("joined_evidence", evidence) == evidence
+                ):
+                    # Require the actual receipt for pre-digest records and
+                    # for lifting a hold. Ordinary refreshes can use the digest.
+                    if recovering or "joined_evidence" not in prior:
+                        if not self._verified_comparison(prior, evidence, payload):
+                            states.add("hold")
+                            continue
+                        prior["joined_evidence"] = evidence
+                    staged = True
+                    continue
+                if (
+                    state == "hold"
+                    and prior.get("hold_reason") == "joined_parent"
+                    and prior.get("joined_evidence") == evidence
+                ):
+                    continue
             states.add(state)
-        # Earlier candidates could hold the replacement before rendering.
-        # Reconsider only those unrendered holds with a proven predecessor.
-        if (legacy_hold and not staged) or (intent_hold and not completed_intent):
+
+        def recoverable(record) -> bool:
+            # Pre-digest holds require a completed predecessor.
+            return staged or (completed_intent and "joined_evidence" in record)
+
+        if recovering and any(
+            r is not old and unrendered(r) and not recoverable(r) for r in rows
+        ):
             states.add("hold")
-        retry = bool(
-            old
-            and unrendered(old)
-            and (
-                (staged and "joined_evidence" not in old)
-                or (completed_intent and old.get("joined_evidence") == evidence)
-            )
-        )
+        retry = bool(old and unrendered(old) and recoverable(old))
         return states, retry
 
     def _classify(self, provider, tasks) -> dict[str, _Payload]:

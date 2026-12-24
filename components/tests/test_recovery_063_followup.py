@@ -156,6 +156,12 @@ def test_correction_after_interrupted_comparison(
         "wrong_digest",
         "parents",
         "multiple_holds",
+        "resumed",
+        "resumed_new",
+        "resumed_edit",
+        "resumed_duplicate",
+        "resumed_missing",
+        "resumed_moved",
     ],
 )
 def test_completed_intent_must_prove_original_inputs(tmp_path, monkeypatch, case):
@@ -218,18 +224,39 @@ def test_completed_intent_must_prove_original_inputs(tmp_path, monkeypatch, case
         (bundle / "receipt.json").write_text("{}")
     elif case == "multiple_holds":
         with monkeypatch.context() as old:
-            old.setattr(
-                IncrementalWorkspace, "_verified_comparison_intent", lambda *_: False
-            )
+            old.setattr(IncrementalWorkspace, "_verified_comparison", lambda *_: False)
             for text in [
                 "The survey lasted a month.",
                 "An audit found that the missing ballots were counted.",
             ]:
                 bank.texts[right] = text
                 assert demo.run(cycles=1)["held"] == 1
+    elif case.startswith("resumed"):
+        # A withheld correction, a temporary return to the original, then
+        # either the same correction or a further edit to the sibling.
+        original = bank.texts[right]
+        aside = tmp_path / "aside"
+        bundle.rename(aside)
+        bank.texts[right] = (
+            "The survey lasted a month."
+            if case == "resumed_new"
+            else "An audit found that the missing ballots were counted."
+        )
+        assert demo.run(cycles=1)["held"] == 1
+        aside.rename(bundle)
+        bank.texts[right] = original
+        assert demo.run(cycles=1)["held"] == 0
+        if case == "resumed_edit":
+            next(bundle.glob("*.md")).write_text("Manual revision")
+        elif case == "resumed_duplicate":
+            shutil.copytree(bundle, pending)
+        elif case == "resumed_missing":
+            bundle.rename(aside)
+        elif case == "resumed_moved":
+            bundle.rename(pending)
     before = {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in bundle.glob("*")}
     bank.texts[right] = "An audit found that the missing ballots were counted."
-    allowed = case in ("final", "stage", "multiple_holds")
+    allowed = case in ("final", "stage", "multiple_holds", "resumed", "resumed_new")
     assert _preview(bank)["groups"].get("hold", 0) == int(not allowed)
     for _ in range(2):
         result = demo.run(cycles=1)
