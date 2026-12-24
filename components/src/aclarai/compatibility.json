@@ -36,6 +36,7 @@
         "synthesize",
         "analyze_batch",
         "finish_batches",
+        "model_prompt",
         "requires_correction",
         "originals",
         "observation_support",

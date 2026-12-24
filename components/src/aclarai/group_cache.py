@@ -10,6 +10,18 @@ from . import drafts
 from .handoff import load
 from .workflow import PROCESSING, Held, fingerprint
 
+COMBINED_VERSION = "combined-v2"
+
+
+def _sectioned(pages: tuple[Page, ...]) -> bool:
+    if tuple(p.kind for p in pages) != ("synthesis", "topic", "subject"):
+        return False
+    source, topic, subject = pages
+    return topic.body == (
+        f"Check the [[generated:{source.id}|source readings]] for conflicting results "
+        f"and differences in conditions. See [[generated:{subject.id}|{subject.title}]]."
+    )
+
 
 class GroupCache:
     """Keep raw, unresolved groups private. Never use a vault file as an input."""
@@ -27,9 +39,22 @@ class GroupCache:
                 raise Held("changed group receipts")
             self.raw = canonical(data)
 
-    @staticmethod
-    def key(key, payload, reading=None) -> str:
-        return fingerprint(["groups-v1", PROCESSING, key, payload, reading])
+    def key(self, key, payload, reading=None, *, for_view=False) -> str:
+        original = fingerprint(["groups-v1", PROCESSING, key, payload, reading])
+        current = fingerprint(["full-source-v2", original])
+        if original not in self.pins:
+            return current
+        # Only the early 0.6.2 preview joined partial pages. Preserve the
+        # original pin for checking its immutable screened draft. Give just
+        # this rendering a separate slot in the ordinary bounded work queue.
+        if (
+            for_view
+            and not isinstance(payload, Page)
+            and len(payload) > 1
+            and (current in self.pins or _sectioned(self.read(original)))
+        ):
+            return current
+        return original
 
     def read(self, key: str) -> tuple[Page, ...]:
         path = self.root / (key + ".json")
@@ -60,7 +85,7 @@ class GroupCache:
 
     def combine(self, reason, scope, evidence, groups) -> tuple[Page, ...]:
         """Reuse the last higher tiers only for byte-equivalent verified inputs."""
-        key = fingerprint(["combined-v1", PROCESSING, scope, evidence, groups])
+        key = fingerprint([COMBINED_VERSION, PROCESSING, scope, evidence, groups])
         path = self.root.parent / "combined.json"
         limit = 64 * 1024**2
         old = None

@@ -94,7 +94,7 @@ class ReaderUpdates(WorkspaceCycle[Knowledge]):
             raise Held("reader inventory contains holds")
         self.readings = self.session.readings(run.inventory)
         self.keys = {
-            k: self.cache.key(k, payload, self.readings.get(k))
+            k: self.cache.key(k, payload, self.readings.get(k), for_view=True)
             for k, payload in run.tasks.items()
         }
         run.queue = [k for k, key in self.keys.items() if key not in self.cache.pins]
@@ -183,26 +183,45 @@ class ScreenedUpdates(IncrementalWorkspace):
         self.session = session
         self.cache = GroupCache(session.root)
         self.draft_cache = self.cache
+        self.views: dict[str, str] = {}
 
     def _uncached_drafts(self, run) -> list[str]:
-        return [
-            key
-            for key, row in self._active().items()
-            if row["state"] == "staged"
-            and self.cache.key(key, run.tasks[key]) not in self.cache.pins
-        ]
+        missing = []
+        for key, row in self._active().items():
+            if row["state"] != "staged":
+                continue
+            if key not in self.views:
+                self.views[key] = self.cache.key(key, run.tasks[key], for_view=True)
+            if self.views[key] not in self.cache.pins:
+                missing.append(key)
+        return missing
 
     def _prepare(self, run, provider):
         super()._prepare(run, provider)
         # Older and independently staged drafts need a rendering for the
         # combined view. Budget that work exactly like new source groups.
+        self.views.clear()
         run.queue.extend(sorted(self._uncached_drafts(run)))
+
+    def _rotation(self, run) -> Rotation:
+        rotation = super()._rotation(run)
+        assert rotation is not None
+        for key in rotation.skip.copy():
+            # A sectioned preview already has its draft. Budget the corrected
+            # view in turns, without changing the original draft or receipt.
+            if key in self.views and self.views[key] != self.cache.key(
+                key, run.tasks[key]
+            ):
+                rotation.skip.remove(key)
+        return rotation
 
     def _deliver(self, run, provider, key, payload, expected):
         if self._row(key)["state"] == "staged":
             # Rebuild a pre-0.6.2 receipt exactly, regardless of current sizing.
-            pages = self.references(key, payload, resolve_links=False)
-            self.cache.save(self.cache.key(key, payload), pages)
+            pages = run.rotation.finished or self.references(
+                key, payload, resolve_links=False
+            )
+            self.cache.save(self.views[key], pages)
         else:
             super()._deliver(run, provider, key, payload, expected)
 
@@ -217,7 +236,8 @@ class ScreenedUpdates(IncrementalWorkspace):
             if row["state"] != "staged":
                 continue
             payload = run.tasks[key]
-            pages = self.cache.read(self.cache.key(key, payload))
+            original = self.cache.key(key, payload)
+            pages = self.cache.read(original)
             receipt = drafts.inspect(self.state, key, row["rev"], row["receipt"])
             if "renderer" not in row:
                 # The original handoff pinned a different Markdown rendering.
@@ -232,6 +252,8 @@ class ScreenedUpdates(IncrementalWorkspace):
                     raise Held("draft no longer matches its evidence")
             else:
                 raise Held("unsupported draft renderer")
+            if self.views[key] != original:
+                pages = self.cache.read(self.views[key])
             yield payload, pages
 
     def _finish(self, run, provider) -> dict[str, object]:

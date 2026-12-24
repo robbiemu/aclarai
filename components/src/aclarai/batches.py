@@ -139,7 +139,7 @@ class Rotation:
         self.revisions = {
             key: fingerprint(
                 [
-                    "parts-v2",
+                    "parts-v3",
                     PROCESSING,
                     key,
                     versions[key] if versions else run.tasks[key],

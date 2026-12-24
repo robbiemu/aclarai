@@ -18,7 +18,7 @@ from typing import Any, NotRequired, TypedDict, cast
 
 from aclarai_contracts import Evidence, Inventory, Ref, Scope, to_dict
 from aclarai_obsidian import canonical
-from aclarai_reasoning import requires_correction
+from aclarai_reasoning import model_prompt, requires_correction
 
 from .api_policy import (
     INPUT,
@@ -33,7 +33,7 @@ from .batches import Readings, ordered
 from .handoff import load
 from .profile import Profile, component, intact
 from .sizing import MAX_MODEL, Sizing, check_size
-from .spending import Ledger, UnreservedPlanChanged, bind
+from .spending import Ledger, UnreservedPlanChanged, bind, estimate_lock
 from .workflow import Held, fingerprint, revision, scan, token, work
 
 FIELDS = ["text", "conditions"]
@@ -107,6 +107,12 @@ def _policy(plan) -> int:
     return int(plan["ceiling_usd"].replace(".", "")) * 10_000_000
 
 
+_INSTRUCTIONS = (
+    "Use three distinct statements. Start the test with an action verb such as "
+    "Compare, Measure, Repeat or Vary. Specify the intervention and what to observe.\n"
+)
+
+
 def _keyed_prompt(records: tuple[Evidence, ...]) -> str | None:
     # Reuse the exact model prompt. Only the two screened strings and ordinal
     # positions enter the API request, never source references or editor data.
@@ -122,11 +128,7 @@ def _keyed_prompt(records: tuple[Evidence, ...]) -> str | None:
     try:
         component("reasoning", "synthesize").synthesize(records, model=capture)
     except Captured:
-        return (
-            "Use three distinct statements. Start the test with an action verb such as "
-            "Compare, Measure, Repeat or Vary. Specify the intervention and what to observe.\n"
-            + prompts[0]
-        )
+        return _INSTRUCTIONS + prompts[0]
     except ValueError:
         return None
     return None
@@ -215,25 +217,16 @@ def _campaign(
     return prepare(inventory, policy, simulation=simulation, target=target)
 
 
-def prepare(
-    inv: Inventory,
-    plan,
-    *,
-    simulation: bool = False,
-    target: int | None = None,
-    legacy: bool = False,
-) -> tuple[_Manifest, _Tasks]:
-    limit = _policy(plan)
-    if not legacy:
-        setting = plan.get("facts_per_batch", "auto")
-        if setting != "auto":
-            target = setting
-        if target is None:
-            target = MAX_MODEL
-        check_size(target, MAX_MODEL)
-    if type(simulation) is not bool:
-        raise Held("invalid transport")
-    options = request_settings(plan.get("reasoning_effort", "none"))
+def _job_id(name, group, prompt, options, index, count) -> str:
+    identity: list[object] = [name, group, prompt, options]
+    if count > 1:
+        identity.extend([index, count])
+    return fingerprint(identity)
+
+
+def _tasks(
+    inv, plan, target, options, *, reviewed=None
+) -> tuple[_Tasks, dict[str, int]]:
     if inv.scope.provider != "hindsight" or not inv.complete:
         raise Held("requires verified Hindsight evidence")
     tasks: _Tasks = {}
@@ -262,24 +255,56 @@ def prepare(
             exclude("possible sensitive data or embedded link")
             continue
         chunks = list(_chunks(records, target))
-        if sum(map(len, chunks)) != len(records) or (
-            len(chunks) > 1 and requires_correction(records)
-        ):
+        if not chunks or sum(map(len, chunks)) != len(records):
             exclude("insufficient or oversized input")
             continue
         group = revision(records)
+        if reviewed is not None:
+            # The first job binds the *whole* revision, including the tail.
+            # Reject unrelated groups before any local synthesis. Exact replay
+            # and draft verification below still require every job to match.
+            try:
+                first = _INSTRUCTIONS + model_prompt(ordered(chunks[0]))
+            except ValueError:
+                continue
+            if _job_id(name, group, first, options, 0, len(chunks)) not in reviewed:
+                continue
+        if len(chunks) > 1 and requires_correction(records):
+            exclude("insufficient or oversized input")
+            continue
         staged: _Tasks = {}
         for index, chunk in enumerate(chunks):
             prompt = _keyed_prompt(chunk)
             if not prompt:
                 exclude("insufficient or oversized input")
                 break
-            identity: list[object] = [name, group, prompt, options]
-            if len(chunks) > 1:
-                identity.extend([index, len(chunks)])
-            staged[fingerprint(identity)] = (name, chunk, prompt)
+            job = _job_id(name, group, prompt, options, index, len(chunks))
+            staged[job] = (name, chunk, prompt)
         else:
             tasks.update(staged)
+    return tasks, excluded
+
+
+def prepare(
+    inv: Inventory,
+    plan,
+    *,
+    simulation: bool = False,
+    target: int | None = None,
+    legacy: bool = False,
+) -> tuple[_Manifest, _Tasks]:
+    limit = _policy(plan)
+    if not legacy:
+        setting = plan.get("facts_per_batch", "auto")
+        if setting != "auto":
+            target = setting
+        if target is None:
+            target = MAX_MODEL
+        check_size(target, MAX_MODEL)
+    if type(simulation) is not bool:
+        raise Held("invalid transport")
+    options = request_settings(plan.get("reasoning_effort", "none"))
+    tasks, excluded = _tasks(inv, plan, target, options)
     sizes = [len(p.encode()) for _, _, p in tasks.values()]
     likely = sum(math.ceil(n / 3) + 32 for n in sizes)
     upper = sum(input_bound(job[-1]) for job in tasks.values())
@@ -367,6 +392,13 @@ def estimate(
     profile: Profile, reader, plan: Path, *, simulation: bool = False
 ) -> _Manifest:
     """Never opens an API credential. Require two matching authorized inventories."""
+    with estimate_lock(profile):
+        return _estimate_locked(profile, reader, plan, simulation=simulation)
+
+
+def _estimate_locked(
+    profile: Profile, reader, plan: Path, *, simulation: bool
+) -> _Manifest:
     policy = _strict_json(plan.read_bytes())
     _policy(policy)
     inventory = scan(reader, profile.scope)
@@ -609,12 +641,13 @@ def matching_readings(
         raise Held("expected the original reviewed campaign for this scope")
     with closing(Ledger.for_run(profile, manifest.copy())) as ledger:
         reviewed = ledger.reviewed_results()
-    _, tasks = prepare(
-        inventory,
-        manifest["policy"],
-        target=manifest.get("facts_per_batch"),
-        legacy="facts_per_batch" not in manifest,
-    )
+    policy = manifest["policy"]
+    _policy(policy)
+    target = manifest.get("facts_per_batch")
+    if target is not None:
+        check_size(target, MAX_MODEL)
+    options = request_settings(cast(str, policy.get("reasoning_effort", "none")))
+    tasks, _ = _tasks(inventory, policy, target, options, reviewed=reviewed)
     return _collect(profile, tasks, reviewed, manifest)
 
 

@@ -1,20 +1,26 @@
 """External review cases adapted for the classified batch API and full-source pages."""
 
+import json
+import multiprocessing
 import os
 import socket
 from contextlib import closing
+from dataclasses import replace
 from types import SimpleNamespace
 
 import aclarai_reasoning
+import aclarai_reasoning.references as references
+import aclarai_reasoning.synthesis as synthesis
 import pytest
-from aclarai import budget, sync_library, workflow
+from aclarai import budget, group_cache, sync_library, workflow
 from aclarai.workflow import Held, Workspace
 from aclarai_contracts import Inventory
 from test_batches import document
-from test_incremental import private, uid
-from test_independent_workflow import SCOPE, TRIAL, record
+from test_incremental import Snapshot, private, uid
+from test_independent_budget import complete
+from test_independent_workflow import SCOPE, TRIAL, Reader, record
 from test_reviewed_delivery import _campaign
-from test_sync import Demo, forbidden
+from test_sync import A, Demo, forbidden
 
 
 @pytest.fixture(autouse=True)
@@ -341,9 +347,7 @@ def test_arriving_singletons_cannot_overtake_an_unserved_document(
 
 
 def test_ordinary_sync_accepts_oversized_native_metadata(tmp_path, monkeypatch):
-    from dataclasses import replace
-
-    from test_sync import A, B
+    from test_sync import B
 
     demo = Demo(tmp_path, monkeypatch)
     demo.enable()
@@ -393,3 +397,265 @@ def test_screened_tag_limit_is_independent_of_turn_size(tmp_path, monkeypatch, s
         result = demo.once(facts_per_batch=size)
         assert result["staged"] == 0 and result["held"] == 2
         assert not demo.bank.bundles()
+
+
+def test_matching_skips_new_and_revised_facts_before_classification(
+    tmp_path, monkeypatch
+):
+    demo = Demo(tmp_path, monkeypatch)
+    with Workspace(demo.profile) as space:
+        path, calls, submit = _campaign(
+            space, demo.reader, tmp_path, monkeypatch, simulated=False
+        )
+        submit("bulk")
+        manifest = budget.estimate(demo.profile, demo.reader, path)
+    saved = tmp_path / "original.json"
+    private(saved, manifest)
+    demo.enable(reviewed_campaign=str(saved))
+    monkeypatch.setattr(budget, "_request", forbidden)
+    monkeypatch.setattr(budget, "_read_key", forbidden)
+    seen = []
+    original = synthesis._classify
+
+    def track(fact):
+        seen.append(fact.ref)
+        return original(fact)
+
+    monkeypatch.setattr(synthesis, "_classify", track)
+    revised = replace(A, ref=replace(A.ref, revision="r2"))
+    assert not budget.matching_readings(
+        demo.profile, Inventory(SCOPE, (revised,)), manifest
+    )
+    assert not seen
+    facts = _facts(100)
+    demo.reader.current = Inventory(SCOPE, (A, *facts))
+    for fact in facts:
+        state = demo.once(run=True, facts_per_batch=1, batch=1)
+        assert state["batching"]["turns"] == 1
+        assert [ref for ref in seen if ref.source_id == "outages"] == [fact.ref]
+        seen.clear()
+    assert state["phase"] == "current" and state["assisted_groups"] == 1
+    unchanged = demo.once(run=True, facts_per_batch=1, batch=1)
+    assert unchanged["batching"]["turns"] == 0
+    assert all(ref == A.ref for ref in seen)
+    assert len(calls) == 1
+
+
+def _paused_estimate(profile, path, bound, resume):
+    original = budget.bind
+
+    def paused(*args, **kwargs):
+        result = original(*args, **kwargs)
+        if kwargs.get("initialize"):
+            bound.set()
+            assert resume.wait(30)
+        return result
+
+    budget.bind = paused
+    assert (
+        budget.estimate(profile, Reader(TRIAL), path, simulation=True)[
+            "facts_per_batch"
+        ]
+        == 1
+    )
+
+
+def test_overlapping_estimates_cannot_replace_a_newer_split(tmp_path, monkeypatch):
+    profile = Demo(tmp_path, monkeypatch).profile
+    reader = Reader(TRIAL)
+    a, b = tmp_path / "fixed.json", tmp_path / "auto.json"
+    policy = dict(budget.SAMPLE, required_tag="trial")
+    private(a, dict(policy, facts_per_batch=1))
+    private(b, policy)
+    ctx = multiprocessing.get_context("spawn")
+    bound, resume = ctx.Event(), ctx.Event()
+    first = ctx.Process(target=_paused_estimate, args=(profile, a, bound, resume))
+    first.start()
+    try:
+        assert bound.wait(20)
+        with pytest.raises(Held, match="another estimate"):
+            budget.estimate(profile, reader, b, simulation=True)
+    finally:
+        resume.set()
+        first.join(15)
+    assert first.exitcode == 0
+    assert (profile.state / "estimate.lock").stat().st_mode & 0o777 == 0o600
+    second = budget.estimate(profile, reader, b, simulation=True)
+    assert second["facts_per_batch"] == 24
+    calls = []
+
+    def dispatch(prompt):
+        calls.append(prompt)
+        return 200, complete()
+
+    def run(stage):
+        approval = {
+            "manifest": second["digest"],
+            "scope": second["scope"],
+            "stage": stage,
+            "fields": budget.FIELDS,
+            "model": budget.MODEL,
+            "ceiling_usd": policy["ceiling_usd"],
+            "screened": True,
+        }
+        return budget.run_approved(
+            profile,
+            reader,
+            policy,
+            approval,
+            tmp_path / "simulated",
+            stage,
+            transport=dispatch,
+        )
+
+    assert run("canary")["completed"] == 1
+    with pytest.raises(Held):
+        budget.estimate(profile, reader, a, simulation=True)
+    assert budget.estimate(profile, reader, b, simulation=True) == second
+    run("bulk")
+    assert len(calls) == 1
+    assert json.loads((profile.state / "campaign-batch.json").read_bytes()) == {
+        "facts_per_batch": 24
+    }
+
+
+def _retraction(demo, monkeypatch, count):
+    reason = "The reported improvement was retracted after calibration."
+    tail = "The trial ran for 30 minutes."
+    rows = tuple(
+        record(
+            "trial",
+            f"{i:03}",
+            f"Adaptive retries improved continuity by {i}% during brief injected failures.",
+        )
+        for i in range(1, count)
+    )
+    rows += (replace(record("trial", f"{count:03}", tail), conditions=reason),)
+    if not demo.screened:
+        demo.reader.current = Inventory(SCOPE, rows)
+        return
+    demo.bank.rows = demo.bank.rows[:1] + document(500, count)
+    demo.bank.links = []
+    for i, row in enumerate(rows):
+        demo.bank.texts[uid(500 + i)] = row.text
+    original = Snapshot.facts
+
+    def with_context(self, selected, values):
+        return original(
+            self,
+            selected,
+            {k: (v[0], reason if v[0] == tail else v[1]) for k, v in values.items()},
+        )
+
+    monkeypatch.setattr(Snapshot, "facts", with_context)
+
+
+def _check_retraction(demo, count):
+    assert "premature" in demo.text()
+    assert "describes a benefit" not in demo.text()
+    overviews = [
+        b.decode() for b in demo.files().values() if b"A correction changes" in b
+    ]
+    assert len(overviews) == 2
+    for text in overviews:
+        assert (
+            len(json.loads(text.split("\ncitations: ", 1)[1].splitlines()[0])) == count
+        )
+
+
+@pytest.mark.parametrize("screened", [False, True])
+@pytest.mark.parametrize("count", [2, 25])
+@pytest.mark.parametrize("size", [1, 24, 25])
+def test_retraction_survives_publication_and_restart(
+    tmp_path, monkeypatch, screened, count, size
+):
+    demo = Demo(tmp_path, monkeypatch, screened=screened)
+    _retraction(demo, monkeypatch, count)
+    if size < count:
+        assert demo.once(batch=1, facts_per_batch=size)["phase"] == "catching_up"
+    result = demo.enable(facts_per_batch=size)
+    assert result["kinds"]["subject"] == result["kinds"]["concept"] == 1
+    _check_retraction(demo, count)
+    assert demo.run(cycles=1)["processed"] == 0
+    _check_retraction(demo, count)
+
+
+def test_upgrade_replaces_only_the_combined_view(tmp_path, monkeypatch):
+    demo = Demo(tmp_path, monkeypatch)
+    _retraction(demo, monkeypatch, 2)
+    original = references.point
+
+    def old_point(record):
+        return original(replace(record, conditions=""))
+
+    with monkeypatch.context() as old:
+        old.setattr(group_cache.GroupCache, "key", _original_pin)
+        old.setattr(group_cache, "COMBINED_VERSION", "combined-v1")
+        old.setattr(references, "point", old_point)
+        demo.enable()
+        assert "describes a benefit" in demo.text()
+    receipts = demo.state / "updates" / "groups.json"
+    before = receipts.read_bytes()
+    result = demo.run(cycles=1)
+    assert result["phase"] == "current" and result["changed"]
+    assert result["processed"] == 0 and receipts.read_bytes() == before
+    _check_retraction(demo, 2)
+
+
+def _original_pin(_cache, key, payload, reading=None, **_kwargs):
+    return workflow.fingerprint(
+        ["groups-v1", workflow.PROCESSING, key, payload, reading]
+    )
+
+
+@pytest.mark.parametrize("screened", [False, True])
+def test_only_sectioned_preview_groups_reenter_the_rotation(
+    tmp_path, monkeypatch, screened
+):
+    demo = Demo(tmp_path, monkeypatch, screened=screened)
+    if screened:
+        demo.bank.rows = demo.bank.rows[:1] + document(500, 25) + document(700, 1, 41)
+        demo.bank.links = []
+        for i in (*range(500, 525), 700):
+            demo.bank.texts[uid(i)] = TRIAL.text
+    else:
+        demo.reader.current = Inventory(SCOPE, (*_facts(25), A))
+    finish = aclarai_reasoning.finish_batches
+
+    def sectioned(items, batches, **kw):
+        source, topic, subject, _ = finish(items, batches, **kw)
+        basis = f"[[generated:{source.id}|source readings]]"
+        reference = f"[[generated:{subject.id}|{subject.title}]]"
+        return (
+            replace(
+                source,
+                body=f"### Interpretation\n\nCompare the conditions in each section.\n\n{reference}",
+            ),
+            replace(
+                topic,
+                title=f"Which findings about {subject.title} apply across these records?",
+                body=f"Check the {basis} for conflicting results and differences in conditions. See {reference}.",
+            ),
+            replace(subject, body=f"See the {basis}."),
+        )
+
+    with monkeypatch.context() as old:
+        old.setattr(group_cache.GroupCache, "key", _original_pin)
+        old.setattr(aclarai_reasoning, "finish_batches", sectioned)
+        demo.enable(facts_per_batch=24)
+    root = demo.state / "updates" / "groups"
+    before = {path: path.read_bytes() for path in root.glob("*.json")}
+    assert len(before) == 2
+    first = demo.once(run=True, batch=1, facts_per_batch=24)
+    assert (
+        first["phase"] == "catching_up"
+        and first["batching"]["facts_checkpointed"] == 24
+    )
+    result = demo.once(run=True, batch=1, facts_per_batch=24)
+    assert result["phase"] == "current" and result["processed"] == 1
+    concept = next(
+        b.decode() for b in demo.files().values() if b'title: "Adaptive retries"' in b
+    )
+    assert len(json.loads(concept.split("\ncitations: ", 1)[1].splitlines()[0])) == 26
+    assert all(path.read_bytes() == content for path, content in before.items())
+    assert demo.run(cycles=1)["processed"] == 0

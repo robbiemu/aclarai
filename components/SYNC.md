@@ -164,7 +164,7 @@ Read the new preview and set `APPROVAL` from its result before continuing.
 aclarai --profile "$PROFILE" sync --vault "$VAULT" --reviewed-campaign "$MANIFEST" --approve "$APPROVAL"
 ```
 
-Use the usual `--run` command afterwards. The approval remembers the original manifest. Only exact matches for the source, revision, prompt and settings qualify. The result reports `assisted_groups`. New or corrected groups use local synthesis. Sync never submits a new model request. A policy file alone, a simulated campaign and the historical screened manifest cannot supply these readings.
+Use the usual `--run` command afterwards. The approval remembers the original manifest. Only exact matches for the source, revision, prompt and settings qualify. The result reports `assisted_groups`. The client checks the first request identity, which includes the complete source revision, before replaying a reviewed group. It still verifies every matching request and private draft before publication. New or corrected groups use the usual local turns. Sync never submits a new model request. A policy file alone, a simulated campaign and the historical screened manifest cannot supply these readings.
 
 ## Check status or turn off updates
 

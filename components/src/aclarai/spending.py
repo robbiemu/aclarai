@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import fcntl
 import math
 import os
 import re
@@ -22,7 +23,7 @@ from .api_policy import (
     validate_response,
 )
 from .profile import Profile, private_directory
-from .workflow import Held, fingerprint
+from .workflow import Held, check_workspace_lock, fingerprint
 
 if TYPE_CHECKING:
     from .budget import _Manifest
@@ -105,6 +106,26 @@ def _witnesses(state: Path, expected: set[str], *, initialize=False) -> None:
                 or info.st_size
             ):
                 raise Held("unsafe dispatch witness")
+
+
+@contextmanager
+def estimate_lock(profile: Profile):
+    """Serialize the ledger bind and split hint even outside a Workspace."""
+    profile.state.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if not private_directory(profile.state):
+        raise Held("private state directory required")
+    path = profile.state / "estimate.lock"
+    flags = os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK
+    fd = os.open(path, flags, 0o600)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise Held("another estimate is in progress") from None
+        check_workspace_lock(path, fd)
+        yield
+    finally:
+        os.close(fd)
 
 
 def bind(profile: Profile, manifest: _Manifest, *, initialize=False) -> _Manifest:

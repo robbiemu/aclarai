@@ -21,6 +21,12 @@ Keep the same state directory, profile and destination. Skip initialization. Ins
 
 Retain the whole private state, including outstanding campaign reservations. An old estimate still uses its original request set. A changed plan can replace an unused estimate and needs fresh approval. Once any request is reserved, keep the original plan and reconcile it before considering other work. To roll back, stop the worker and restore the matching cold backup and packages together. Never roll back a spending ledger past an actual request.
 
+The first verified sync rebuilds the combined view even if the evidence is unchanged. A retraction in the evidence conditions now qualifies both the subject and the concept. The refresh can change the published pages with zero source groups processed.
+
+### Workspaces that ran a 0.6.2 preview
+
+Follow the same backup and upgrade steps. Repeat the approved `sync --run` command with the original profile and vault, keeping `--screened` if applicable. Let it reach `current`. The client recognizes the section-based rendering from preview `142807e` and rebuilds only those affected groups in local turns. It checks the original screened drafts against their receipts and stores the corrected view separately. Other completed groups remain reusable. Incomplete preview checkpoints with the older checksum format restart from verified evidence. Keep the private state and spending ledger intact.
+
 ## Coming from 0.6.0
 
 On macOS, iCloud Drive can mark a file as tracked after publication. This changes its status time even if every word is unchanged. Earlier clients could mistake this for an edit and stop a refresh.
