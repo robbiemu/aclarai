@@ -19,6 +19,24 @@ MAX_INPUT = 131_072
 MAX_OUTPUT = 1_048_576
 
 
+class OutputTooLarge(Held):
+    """A rendering constraint, distinct from a source or receipt denial."""
+
+    def __init__(self, size: int):
+        super().__init__("output_too_large")
+        self.size = size
+
+
+def check_minimum_size(payload) -> None:
+    # Each local group has a synthesis, subject and topic. This lower
+    # bound is independent of turn boundaries. Check the exact rendered
+    # headers, titles, bodies and optional concept before writing anything.
+    refs = tuple(e.ref for e in payload)
+    minimum = 3 * (len(canonical(refs).encode()) + len("citations: \n"))
+    if minimum > MAX_OUTPUT:
+        raise OutputTooLarge(minimum)
+
+
 def private_file(path: Path, limit: int) -> bytes:
     st = path.lstat()
     if (
@@ -134,11 +152,11 @@ def _markdown(scope, pages) -> dict[str, tuple[str, str]]:
             + "\n"
         )
         docs[stem + ".md"] = (page.kind, text)
-    if (
-        not 1 <= len(docs) == len(pages) <= 4
-        or sum(len(s.encode()) for _, s in docs.values()) > MAX_OUTPUT
-    ):
+    if not 1 <= len(docs) == len(pages) <= 4:
         raise Held("invalid draft set")
+    size = sum(len(s.encode()) for _, s in docs.values())
+    if size > MAX_OUTPUT:
+        raise OutputTooLarge(size)
     return docs
 
 
@@ -174,7 +192,19 @@ def _write(path, text):
         os.fsync(stream.fileno())
 
 
-def stage(root, scope, key, rev, payload, render, *, expected: str | None, pin) -> str:
+def stage(
+    root,
+    scope,
+    key,
+    rev,
+    payload,
+    render,
+    *,
+    expected: str | None,
+    pin,
+    retain,
+    multipart=False,
+) -> str:
     target = _folder(root, key, rev)
     staging = root / "stage"
     pending = _folder(staging, key, rev)
@@ -196,7 +226,9 @@ def stage(root, scope, key, rev, payload, render, *, expected: str | None, pin) 
     else:
         if os.path.lexists(target) or os.path.lexists(pending):
             raise Held("unowned draft")
-        expected = _prepare(root, pending, scope, key, rev, payload, render)
+        expected = _prepare(
+            root, pending, scope, key, rev, payload, render, retain, multipart
+        )
         pin(expected)
     if os.path.lexists(target):
         raise Held("concurrent draft change")
@@ -206,13 +238,19 @@ def stage(root, scope, key, rev, payload, render, *, expected: str | None, pin) 
     return expected
 
 
-def _prepare(root, pending, scope, key, rev, payload, render) -> str:
-    if len(canonical([key, payload]).encode()) > MAX_INPUT:
+def _prepare(
+    root, pending, scope, key, rev, payload, render, retain, multipart=False
+) -> str:
+    # Multi-part sources were checked before each bounded render.
+    if not multipart and len(canonical([key, payload]).encode()) > MAX_INPUT:
         raise Held("oversized renderer input")
     try:
         files = _markdown(scope, render(key, payload))
+    except OutputTooLarge:
+        raise
     except (KeyError, ValueError, OverflowError) as exc:
         raise Held("local renderer rejected evidence") from exc
+    retain()
     manifest = {"key": key, "revision": rev, "files": {}}
     with tempfile.TemporaryDirectory(dir=root, prefix=".building-") as tmp:
         bundle = Path(tmp) / "draft"

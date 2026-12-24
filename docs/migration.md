@@ -1,8 +1,8 @@
 # Upgrade and rollback
 
-## Choose the matching 0.6.1 installation
+## Choose the matching 0.6.2 installation
 
-Use a fresh environment and the [verified kit](../release/OFFLINE.md). The 0.6.1 client uses aclarai-obsidian 0.5.1. The Hindsight reader and administrator extension stay at 0.6.0. Reasoning and editor stay at 0.4.1. Contracts, import, Neo4j and Claimify stay at 0.4.0. All use contract API 1. The two earlier 0.3.0 builds had different uses. Identify your workspace by its profile and files before switching.
+Use a fresh environment and the [verified kit](../release/OFFLINE.md). The 0.6.2 client uses aclarai-obsidian 0.5.1. The Hindsight reader and administrator extension move to 0.6.2. Reasoning and editor move to 0.4.2. The editor update matches its exact reasoning dependency. Contracts, import, Neo4j and Claimify stay at 0.4.0. All use contract API 1. The two earlier 0.3.0 builds had different uses. Identify your workspace by its profile and files before switching.
 
 | Earlier use | Kit file | Workspace action |
 | --- | --- | --- |
@@ -13,11 +13,25 @@ Use a fresh environment and the [verified kit](../release/OFFLINE.md). The 0.6.1
 
 Hindsight moved out of the default installation. An explicit reader profile with a missing extra fails diagnostics. Install the matching profile in a new environment. Never replace it with a chat profile to clear the error. New Hindsight setup scripts must include `init --backend hindsight` before reader options. The `importers` extra is an alias for the default capabilities. `claimify` selects extraction.
 
+## Coming from 0.6.1
+
+Stop all screened listeners and workers before upgrading the screening server. Take a cold backup of the profiles, private workspaces, checkpoints, receipts and managed files. Upgrade the administrator extension and every matching client and reader to 0.6.2. Restart processing only after both sides are upgraded. An older client can permanently hold a large document admitted by the new server. Upgrading the client later preserves that hold. A 0.6.0 extension can still exclude a long document before the worker sees it.
+
+Keep the same state directory, profile and destination. Skip initialization. Inspect `sync --status` or `incremental --status`, then repeat the approved command. The first verified inventory can recover eligible sessions excluded only by aggregate size. Older unmatched records remain under historical review. Frozen groups keep their original treatment. Pending work resumes from matching fact classifications and completed drafts keep their exact receipt.
+
+Retain the whole private state, including outstanding campaign reservations. An old estimate still uses its original request set. A changed plan can replace an unused estimate and needs fresh approval. Once any request is reserved, keep the original plan and reconcile it before considering other work. To roll back, stop the worker and restore the matching cold backup and packages together. Never roll back a spending ledger past an actual request.
+
+The first verified sync rebuilds the combined view even if the evidence is unchanged. A retraction in the evidence conditions now qualifies both the subject and the concept. If a joint observation cited only the original result, the updated comparison also cites the correcting record. This includes an audit disputing a reported omission in the same source, even when that source is frozen. The private draft keeps its original support. The refresh can change the published pages with zero source groups processed.
+
+### Workspaces that ran a 0.6.2 preview
+
+Follow the same backup and upgrade steps. Repeat the approved `sync --run` command with the original profile and vault, keeping `--screened` if applicable. Let it reach `current`. The client recognizes the section-based rendering from preview `142807e` and rebuilds only those affected groups in local turns. It checks the original screened drafts against their receipts and stores the corrected view separately. Other completed groups remain reusable. Incomplete preview checkpoints with the older checksum format restart from verified evidence. Keep the private state and spending ledger intact.
+
 ## Coming from 0.6.0
 
 On macOS, iCloud Drive can mark a file as tracked after publication. This changes its status time even if every word is unchanged. Earlier clients could mistake this for an edit and stop a refresh.
 
-Stop the old listener, back up the workspace and install 0.6.1 with the same profile type. Keep the original vault, hidden locators and receipts. Make the files available locally before retrying.
+Stop the old listener, back up the workspace and install 0.6.2 with the same profile type. Keep the original vault, hidden locators and receipts. Make the files available locally before retrying.
 
 - For chats, repeat the same `aclarai publish --vault Vault` command using your original destination and `--draft` if you specified one.
 - For a maintained Hindsight folder, restart the same approved [listener](../components/SYNC.md#refresh-after-hindsight-finishes) or repeat the original `sync --run` command. You can keep the existing approval and bank import.

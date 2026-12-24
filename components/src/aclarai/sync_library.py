@@ -2,29 +2,27 @@
 
 from __future__ import annotations
 
-import os
 import time
 from collections import Counter
-from pathlib import Path
 from typing import TYPE_CHECKING
 
-from aclarai_contracts import Evidence, Knowledge, Page, Ref, from_dict
+from aclarai_contracts import Evidence, Knowledge, Page, Ref
 from aclarai_obsidian import (
     Conflict,
-    atomic_file,
     basename,
-    canonical,
     digest,
     render_updates,
 )
+from aclarai_reasoning import correction_support
 
 from . import drafts
-from .handoff import Handoff, load
+from .batches import Readings, Rotation, assisted_pages
+from .group_cache import GroupCache
+from .handoff import Handoff
 from .incremental import DRAFT_RENDERER, IncrementalWorkspace, checked_handoff
 from .profile import component
 from .publication import _links
 from .workflow import (
-    PROCESSING,
     Batch,
     Held,
     Workspace,
@@ -34,78 +32,6 @@ from .workflow import (
 
 if TYPE_CHECKING:
     from .sync import Session
-
-
-class GroupCache:
-    """Keep raw, unresolved groups private. Never use a vault file as an input."""
-
-    def __init__(self, root: Path):
-        self.root = root / "groups"
-        drafts.directory(self.root, create=True)
-        self.path = root / "groups.json"
-        self.raw = None
-        self.pins: dict[str, str] = {}
-        if os.path.lexists(self.path):
-            data = load(self.path, 64 * 1024**2)
-            self.pins = data["pins"]
-            if data["checksum"] != fingerprint(self.pins):
-                raise Held("changed group receipts")
-            self.raw = canonical(data)
-
-    @staticmethod
-    def key(key, payload, reading=None) -> str:
-        return fingerprint(["groups-v1", PROCESSING, key, payload, reading])
-
-    def read(self, key: str) -> tuple[Page, ...]:
-        path = self.root / (key + ".json")
-        data = load(path, 64 * 1024**2)
-        pages = from_dict(tuple[Page, ...], data)
-        if not pages or fingerprint([key, pages]) != self.pins[key]:
-            raise Held("changed reference group")
-        return pages
-
-    def save(self, key: str, pages: tuple[Page, ...]):
-        content = canonical(pages)
-        path = self.root / (key + ".json")
-        if len(content.encode()) > 64 * 1024**2:
-            raise Held("reference group exceeds storage limit")
-        if os.path.lexists(path):
-            # A crash between the two writes can leave an unpinned group.
-            # Only independent regeneration of its exact bytes may adopt it.
-            if drafts.private_file(path, 64 * 1024**2).decode() != content:
-                raise Held("conflicting reference group")
-        else:
-            atomic_file(self.root, path, content, None)
-        self.pins[key] = fingerprint([key, pages])
-        new = canonical({"pins": self.pins, "checksum": fingerprint(self.pins)})
-        if len(new.encode()) > 64 * 1024**2:
-            raise Held("reference receipts exceed storage limit")
-        atomic_file(self.path.parent, self.path, new, self.raw)
-        self.raw = new
-
-    def combine(self, reason, scope, evidence, groups) -> tuple[Page, ...]:
-        """Reuse the last higher tiers only for byte-equivalent verified inputs."""
-        key = fingerprint(["combined-v1", PROCESSING, scope, evidence, groups])
-        path = self.root.parent / "combined.json"
-        limit = 64 * 1024**2
-        old = None
-        if os.path.lexists(path):
-            record = load(path, limit)
-            if record["checksum"] != fingerprint([record["key"], record["pages"]]):
-                raise Held("changed combined references")
-            if record["key"] == key:
-                cached: tuple[Page, ...] = from_dict(tuple[Page, ...], record["pages"])
-                return cached
-            old = canonical(record)
-        pages: tuple[Page, ...] = reason.consolidate_references(evidence, groups)
-        content = canonical(
-            {"key": key, "pages": pages, "checksum": fingerprint([key, pages])}
-        )
-        # Keep one replaceable snapshot. Large views still work without this
-        # optimization. Every pass checks the groups, links and live evidence.
-        if len(content.encode()) <= limit:
-            atomic_file(self.root.parent, path, content, old)
-        return pages
 
 
 def _assemble(space, selected, records=()) -> tuple[dict[str, bytes], dict[str, int]]:
@@ -150,7 +76,7 @@ class ReaderUpdates(WorkspaceCycle[Knowledge]):
         self.reason = component("reasoning", "synthesize", "consolidate_references")
         self.cache = GroupCache(session.root)
         self.keys: dict[str, str] = {}
-        self.readings: dict[str, str] = {}
+        self.readings: Readings = {}
 
     @staticmethod
     def _version(inv) -> str:
@@ -169,10 +95,18 @@ class ReaderUpdates(WorkspaceCycle[Knowledge]):
             raise Held("reader inventory contains holds")
         self.readings = self.session.readings(run.inventory)
         self.keys = {
-            k: self.cache.key(k, payload, self.readings.get(k))
+            k: self.cache.key(k, payload, self.readings.get(k), for_view=True)
             for k, payload in run.tasks.items()
         }
         run.queue = [k for k, key in self.keys.items() if key not in self.cache.pins]
+
+    def _rotation(self, run) -> Rotation:
+        return Rotation(
+            self.session.state,
+            run,
+            override=getattr(self.session.args, "facts_per_batch", None),
+            interrupt=getattr(self.session.args, "incoming", None),
+        )
 
     def _expired(self, run: Batch) -> bool:
         seconds: int = self.session.args.seconds
@@ -194,11 +128,11 @@ class ReaderUpdates(WorkspaceCycle[Knowledge]):
         raise Held("unable to verify a reference group") from exc
 
     def _deliver(self, _run, _provider, key, payload, _expected):
-        pages = self.references(key, payload, resolve_links=False)
+        pages = _run.rotation.finished or self.references(
+            key, payload, resolve_links=False
+        )
         if key in self.readings:
-            assisted = self.references(
-                key, payload, model=lambda _: self.readings[key], resolve_links=False
-            )
+            assisted = assisted_pages(self, key, payload, pages, self.readings[key])
             if tuple((p.id, p.kind, p.citations, p.tags) for p in pages) != tuple(
                 (p.id, p.kind, p.citations, p.tags) for p in assisted
             ):
@@ -213,6 +147,7 @@ class ReaderUpdates(WorkspaceCycle[Knowledge]):
             "processed": run.done,
             "pending": remaining,
             "groups": len(run.tasks),
+            "staged": len(run.tasks) - remaining,
             "assisted_groups": len(self.readings),
         }
         if remaining:
@@ -244,26 +179,62 @@ class ScreenedUpdates(IncrementalWorkspace):
 
     def __init__(self, session: Session, profile: Handoff):
         super().__init__(profile, "drafts", session.args.seconds)
+        self.facts_per_batch = getattr(session.args, "facts_per_batch", None)
+        self.interrupt = getattr(session.args, "incoming", None)
         self.session = session
         self.cache = GroupCache(session.root)
+        self.draft_cache = self.cache
+        self.views: dict[str, str] = {}
 
     def _uncached_drafts(self, run) -> list[str]:
-        return [
-            key
-            for key, row in self._active().items()
-            if row["state"] == "staged"
-            and self.cache.key(key, run.tasks[key]) not in self.cache.pins
-        ]
+        missing = []
+        for key, row in self._active().items():
+            if row["state"] != "staged":
+                continue
+            if key not in self.views:
+                self.views[key] = self.cache.key(key, run.tasks[key], for_view=True)
+            if self.views[key] not in self.cache.pins:
+                missing.append(key)
+        return missing
 
     def _prepare(self, run, provider):
         super()._prepare(run, provider)
         # Older and independently staged drafts need a rendering for the
         # combined view. Budget that work exactly like new source groups.
+        self.views.clear()
         run.queue.extend(sorted(self._uncached_drafts(run)))
 
+    def _rotation(self, run) -> Rotation:
+        rotation = super()._rotation(run)
+        assert rotation is not None
+        for key in rotation.skip.copy():
+            # A sectioned preview already has its draft. Budget the corrected
+            # view in turns, without changing the original draft or receipt.
+            if key in self.views and self.views[key] != self.cache.key(
+                key, run.tasks[key]
+            ):
+                rotation.skip.remove(key)
+        return rotation
+
     def _deliver(self, run, provider, key, payload, expected):
-        if self._row(key)["state"] == "staged":
-            self._group(key, payload)
+        row = self._row(key)
+        if row["state"] == "staged":
+            # Rebuild a pre-0.6.2 receipt exactly, regardless of current sizing.
+            pages = run.rotation.finished or self.references(
+                key, payload, resolve_links=False
+            )
+            # A standalone draft may predate this sync cache. Pin only a
+            # rendering that matches its verified private receipt. Consolidation
+            # refreshes any historical conflict for the public view.
+            original = self.cache.key(key, payload)
+            if row.get("renderer") == DRAFT_RENDERER and self.views[key] == original:
+                receipt = drafts.inspect(self.state, key, row["rev"], row["receipt"])
+                if not self._matches_draft(pages, receipt):
+                    prior = self.reason.prior_omission_checkpoint(payload, group_id=key)
+                    if not prior or not self._matches_draft(prior, receipt):
+                        raise Held("draft no longer matches its evidence")
+                    pages = prior
+            self.cache.save(self.views[key], pages)
         else:
             super()._deliver(run, provider, key, payload, expected)
 
@@ -273,43 +244,70 @@ class ScreenedUpdates(IncrementalWorkspace):
             raise exc
         super()._hold(key, exc)
 
-    def _group(self, key, payload) -> tuple[Page, ...]:
-        cache_key = self.cache.key(key, payload)
-        if cache_key not in self.cache.pins:
-            pages = super().references(key, payload, resolve_links=False)
-            self.cache.save(cache_key, pages)
-        return self.cache.read(cache_key)
-
-    def references(
-        self, key, payload, *, model=None, resolve_links=True
-    ) -> tuple[Page, ...]:
-        if model is not None or not resolve_links:
-            raise Held("unsupported screened rendering")
-        return self.link_pages(self._group(key, payload))
+    def _matches_draft(self, pages, receipt) -> bool:
+        content = drafts._markdown(self.scope, self.link_pages(pages))
+        expected = {n: [kind, digest(text)] for n, (kind, text) in content.items()}
+        return bool(receipt["files"] == expected)
 
     def _checked_groups(self, run):
         for key, row in sorted(self._active().items()):
             if row["state"] != "staged":
                 continue
             payload = run.tasks[key]
-            pages = self.cache.read(self.cache.key(key, payload))
+            original = self.cache.key(key, payload)
+            pages = self.cache.read(original)
             receipt = drafts.inspect(self.state, key, row["rev"], row["receipt"])
             if "renderer" not in row:
                 # The original handoff pinned a different Markdown rendering.
                 # Keep it immutable and preview fresh pages from verified facts.
                 drafts.verify_legacy(self.state, key, row["rev"], receipt, payload)
             elif row["renderer"] == DRAFT_RENDERER:
-                content = drafts._markdown(self.scope, self.link_pages(pages))
-                expected = {
-                    n: [kind, digest(text)] for n, (kind, text) in content.items()
-                }
-                if receipt["files"] != expected:
+                if not self._matches_draft(pages, receipt):
                     raise Held("draft no longer matches its evidence")
             else:
                 raise Held("unsupported draft renderer")
+            if self.views[key] != original:
+                pages = self.cache.read(self.views[key])
             yield payload, pages
 
+    def _frozen_corrections(self, run) -> tuple[Evidence, ...]:
+        """Give staged observations just the relevant frozen correction support."""
+        active = self._active()
+        parents = {
+            parent
+            for row in active.values()
+            if row["state"] == "staged"
+            for parent in row["parents"]
+            if active[parent]["state"] == "frozen"
+        }
+        if not parents:
+            return ()
+        cited = {
+            e.ref
+            for key, row in active.items()
+            if row["state"] == "staged" and parents.intersection(row["parents"])
+            for e in run.tasks[key]
+        }
+        # Inspect complete parents, then keep only the corrections for the
+        # original facts a staged observation actually cites.
+        support = {
+            fact.ref: fact
+            for parent in sorted(parents)
+            for ref, fact in correction_support(run.tasks[parent]).items()
+            if ref in cited
+        }
+        return tuple(support.values())
+
     def _finish(self, run, provider) -> dict[str, object]:
+        if run.rotation.interrupted:
+            # Re-scan immediately. Pending intents are private until rechecked.
+            return self.session.catching_up(
+                {
+                    "processed": run.done,
+                    "pending": len(run.queue) - run.done,
+                    "staged": self.status()["staged"],
+                }
+            )
         status = super()._finish(run, provider)
         summary = {
             k: status[k]
@@ -317,6 +315,9 @@ class ScreenedUpdates(IncrementalWorkspace):
                 "processed",
                 "pending",
                 "held",
+                "output_too_large",
+                "output_limit_bytes",
+                "largest_rejected_bytes",
                 "missing",
                 "frozen",
                 "blocked",
@@ -331,6 +332,9 @@ class ScreenedUpdates(IncrementalWorkspace):
         if summary["pending"]:
             return self.session.catching_up(summary)
 
+        support = self._frozen_corrections(run)
+        extra_refs = tuple(e.ref for e in support)
+
         def verify():
             self.session.check()
             if self._version(self._stable(provider)) != run.version:
@@ -338,6 +342,8 @@ class ScreenedUpdates(IncrementalWorkspace):
             provider.verify_selection(self.data["coverage"])
             if checked_handoff(self.p.path, self.state).identity != self.p.identity:
                 raise Held("screened profile changed")
+            if extra_refs and not self._verified(provider, extra_refs):
+                raise Held("expired correction citations")
             for key, row in self._active().items():
                 if row["state"] == "staged":
                     drafts.inspect(self.state, key, row["rev"], row["receipt"])
@@ -347,7 +353,7 @@ class ScreenedUpdates(IncrementalWorkspace):
                         raise Held("expired draft citations")
             self.session.check()
 
-        pages, kinds = _assemble(self, self._checked_groups(run))
+        pages, kinds = _assemble(self, self._checked_groups(run), support)
         return self.session.finish(run.version, pages, kinds, summary, verify)
 
     def _retry(self, err):

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import fcntl
 import math
 import os
 import re
@@ -22,7 +23,7 @@ from .api_policy import (
     validate_response,
 )
 from .profile import Profile, private_directory
-from .workflow import Held, fingerprint
+from .workflow import Held, check_workspace_lock, fingerprint
 
 if TYPE_CHECKING:
     from .budget import _Manifest
@@ -107,6 +108,26 @@ def _witnesses(state: Path, expected: set[str], *, initialize=False) -> None:
                 raise Held("unsafe dispatch witness")
 
 
+@contextmanager
+def estimate_lock(profile: Profile):
+    """Serialize the ledger bind and split hint even outside a Workspace."""
+    profile.state.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if not private_directory(profile.state):
+        raise Held("private state directory required")
+    path = profile.state / "estimate.lock"
+    flags = os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK
+    fd = os.open(path, flags, 0o600)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise Held("another estimate is in progress") from None
+        check_workspace_lock(path, fd)
+        yield
+    finally:
+        os.close(fd)
+
+
 def bind(profile: Profile, manifest: _Manifest, *, initialize=False) -> _Manifest:
     """Bind an estimate or check it against an existing campaign without dispatch."""
     if initialize:
@@ -120,6 +141,10 @@ def bind(profile: Profile, manifest: _Manifest, *, initialize=False) -> _Manifes
         )
     ):
         return manifest
+
+
+class UnreservedPlanChanged(Held):
+    """The caller may estimate a replacement but cannot reuse the approval."""
 
 
 class Ledger:
@@ -246,8 +271,12 @@ class Ledger:
             ):
                 raise Held("missing campaign or incomplete accounting")
             if row[0] != self.digest:
-                if not initialize or row[2:] != (0, 0):
+                if row[2:] != (0, 0):
                     raise Held("campaign scope, rates or inputs changed")
+                if not initialize:
+                    raise UnreservedPlanChanged(
+                        "campaign scope, rates or inputs changed"
+                    )
                 # Even going from A to B and back to A invalidates A's approval.
                 self.nonce = secrets.token_hex(24)
                 fields["campaign"] = fingerprint(
@@ -519,6 +548,7 @@ class Ledger:
             return None, 0
 
     def invoke(self, job, prompt, send, stop, clock=time.time, sleep=time.sleep) -> str:
+        self.last_input_tokens = 0
         while True:
             if os.path.lexists(stop):
                 raise Held("stopped")
@@ -594,6 +624,7 @@ class Ledger:
                         fingerprint([self.digest, job, flight, state, ready, integrity])
                     )
                     if state == "done":
+                        self.last_input_tokens = src
                         return answer
             except Exception:
                 raise Held(

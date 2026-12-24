@@ -1,6 +1,6 @@
 # How aclarai builds a vault
 
-The installed `aclarai` command coordinates one source per workspace. A new workspace holds local exports. A reader workspace selects an existing Hindsight bank or Neo4j partition. The [package manifest](../components/src/aclarai/compatibility.json) records the exact versions and required functions for each capability. All packages in the 0.6.1 set share contract API 1.
+The installed `aclarai` command coordinates one source per workspace. A new workspace holds local exports. A reader workspace selects an existing Hindsight bank or Neo4j partition. The [package manifest](../components/src/aclarai/compatibility.json) records the exact versions and required functions for each capability. All packages in the 0.6.2 set share contract API 1.
 
 ## Local conversations
 
@@ -21,6 +21,8 @@ Each source keeps its own summary and exact checkpoint. After a full pass, `cons
 Hindsight supports native Page verification, local evidence history and one-time delivery from generated-only scratch. Neo4j retains partitioned reads, independent writes for authorized applications and legacy graph helpers. Both readers can maintain scratch output through `follow`.
 
 ### From a Hindsight change to an updated page
+
+For continuous Hindsight updates and incremental drafts, `analyze_batch` classifies facts in bounded turns. A private checkpoint binds each result to its ordered evidence. `finish_batches` checks complete coverage and applies the same source-wide ranking, corrections and page rendering as a single pass. Cross-source consolidation sees the same source and concept pages regardless of turn size. Reviewed responses retain their approved boundaries and never become evidence.
 
 The [sync command](../components/SYNC.md) has its own approval, checkpoint and output folder. It shares the bounded scan loop, evidence grouping and link checks with the ordinary reader. A private cache stores unresolved groups keyed by source content and any exact reviewed reading. The host rechecks citations and reuses intact groups. It also caches the most recent combined pages for an exact match on the processing version, scope, evidence and unresolved groups. The publisher checks the prior set and stages a complete replacement outside the vault. It rechecks the source before swapping the owned directory. A changed selection requires a fresh comparison across the full set. The original summaries for unchanged groups remain reusable.
 

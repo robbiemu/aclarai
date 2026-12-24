@@ -4,7 +4,7 @@ Use the [workspace guide](../components/README.md) to install the client. This p
 
 ## Version policy
 
-The 0.6.1 client uses aclarai-obsidian 0.5.1. The Hindsight reader and administrator extension stay at 0.6.0. Reasoning and editor stay at 0.4.1. Contracts, import, Neo4j and Claimify stay at 0.4.0. All use contract API 1. The 0.5.0 release combined the reviewed delivery and screened incremental work that previously shared a 0.3.0 label. The first coordinated distribution was 0.2.0. Use a separate environment to [migrate](../docs/migration.md).
+The 0.6.2 client uses aclarai-obsidian 0.5.1. The Hindsight reader and administrator extension move to 0.6.2. Reasoning and editor move to 0.4.2. The editor update matches its exact reasoning dependency. Contracts, import, Neo4j and Claimify stay at 0.4.0. All use contract API 1. The 0.5.0 release combined the reviewed delivery and screened incremental work that previously shared a 0.3.0 label. The first coordinated distribution was 0.2.0. Use a separate environment to [migrate](../docs/migration.md).
 
 Apply semantic versioning per distribution. Patch releases are compatible fixes. Use a minor release for additions, or for clearly documented incompatible changes before 1.0. After 1.0, breaking changes require a major bump. The wire contract has its own API version. Change it and supply migration fixtures if readers can no longer interpret earlier records safely. Preserve the processing version unless output semantics require recomputation.
 

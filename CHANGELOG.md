@@ -1,5 +1,14 @@
 # aclarai release history
 
+## 0.6.2 · Resume long Hindsight documents
+
+- Carry retractions into joint readings, topics, concepts and subjects. Match counting audits to the same named population and source as each cited omission claim. Refresh the combined view on upgrade while keeping verified sources and approvals.
+- Check reviewed campaign membership before local analysis and prevent overlapping estimates from replacing the approved split.
+- Screen whole sources with the 0.6.2 reader and server extension. Process eligible facts in turns and save unfinished analysis privately. Combine the verified facts across turns so a split preserves concepts, corrections, citations and links. Reuse existing verified drafts and receipts.
+- Learn a local turn size from bounded running statistics. Override it with `--facts-per-batch` or a private per-model policy. Keep one worker and let later arrivals join between turns.
+- Report staged and published groups separately, including the last refresh time. Identify drafts above the 1 MiB limit and recheck them after an explicit sizing change.
+- Count every optional model request in the estimate. Freeze the approved split and preserve pre-upgrade campaigns, including their exclusions. Sync makes no paid calls.
+
 ## 0.6.1 · Resume refreshes after macOS tracking
 
 - Upgrade to aclarai-obsidian 0.5.1. An intact managed folder can now refresh when macOS marks its files as tracked and changes their status times.

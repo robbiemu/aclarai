@@ -13,7 +13,15 @@ from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import ModuleType
-from typing import NotRequired, Protocol, Self, TypeAlias, TypedDict, TypeVar
+from typing import (
+    TYPE_CHECKING,
+    NotRequired,
+    Protocol,
+    Self,
+    TypeAlias,
+    TypedDict,
+    TypeVar,
+)
 
 from aclarai_contracts import (
     Continuity,
@@ -40,6 +48,9 @@ from aclarai_obsidian import (
 
 from .lineage import JournalStore
 from .profile import Profile, component, private_directory
+
+if TYPE_CHECKING:
+    from .batches import Rotation
 
 PROCESSING = "v1.0.2"
 KINDS = {"synthesis", "concept", "topic", "subject"}
@@ -91,6 +102,24 @@ class _Progress(TypedDict):
 
 class Held(ValueError):
     """An incomplete read cannot authorize a destructive inference."""
+
+
+def check_workspace_lock(path: Path, fd: int) -> None:
+    """Tighten only a verified, empty lock created by an older workspace."""
+    info = os.fstat(fd)
+    if (
+        not stat.S_ISREG(info.st_mode)
+        or info.st_nlink != 1
+        or info.st_uid != os.getuid()
+        or info.st_size
+        or not os.path.samestat(info, path.lstat())
+    ):
+        raise Held("unsafe workspace lock")
+    mode = stat.S_IMODE(info.st_mode)
+    if mode in (0o640, 0o644):
+        os.fchmod(fd, 0o600)
+    elif mode != 0o600:
+        raise Held("unsafe workspace lock permissions")
 
 
 def fingerprint(data: object) -> str:
@@ -301,6 +330,7 @@ class Batch:
     verified: set[Ref] = field(default_factory=set)
     started: float = 0.0
     done: int = 0
+    rotation: Rotation | None = None
 
 
 class WorkspaceCycle(Protocol[_Reader]):
@@ -390,6 +420,9 @@ class WorkspaceCycle(Protocol[_Reader]):
             prepared.append(page)
         return tuple(prepared)
 
+    def _rotation(self, _run: Batch) -> Rotation | None:
+        return None
+
     def cycle(self, provider: _Reader, batch: int) -> dict[str, object]:
         """Use the same stable scan, task graph and bounded loop for each output policy."""
         if batch <= 0:
@@ -400,31 +433,48 @@ class WorkspaceCycle(Protocol[_Reader]):
             run = Batch(inv, self._version(inv), dict(work(inv)))
             self._prepare(run, provider)
             self.save()
-            run.started = time.monotonic()
             attempts = 0
-            for key in run.queue:
+            run.rotation = self._rotation(run)
+            run.started = time.monotonic()
+            for key in run.rotation if run.rotation is not None else run.queue:
                 if attempts >= batch or self.stop.exists() or self._expired(run):
+                    if run.rotation is not None:
+                        run.rotation.pause(key)
                     break
                 if not self._ready(run, key):
                     continue
                 attempts += 1
                 try:
                     payload = run.tasks[key]
+                    turn = (
+                        run.rotation.window(key, payload)
+                        if run.rotation is not None
+                        else payload
+                    )
                     expected = (
-                        payload.citations
-                        if isinstance(payload, Page)
-                        else tuple(e.ref for e in payload)
+                        turn.citations
+                        if isinstance(turn, Page)
+                        else tuple(e.ref for e in turn)
                     )
                     if not self._verified(provider, expected):
                         self._stale()
                         raise Held("changed before publication")
                     run.verified.update(expected)
+                    if run.rotation is not None and not run.rotation.advance(
+                        key, turn, self.references
+                    ):
+                        continue
                     self._deliver(run, provider, key, payload, expected)
                     run.done += 1
                 except (Conflict, Held) as exc:
                     self._hold(key, exc)
                 self.save()
-            return self._finish(run, provider)
+                if run.rotation is not None:
+                    run.rotation.complete(key)
+            result = self._finish(run, provider)
+            if run.rotation is not None:
+                result["batching"] = run.rotation.report()
+            return result
         except (Held, OSError, ValueError) as err:
             return self._retry(err)
 
@@ -449,9 +499,11 @@ class Workspace(WorkspaceCycle[Knowledge]):
         self.journal = JournalStore(profile.scope, self.state)
 
     def __enter__(self) -> Self:
-        self.lock = (self.state / "lock").open("a+")
+        flags = os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK
+        self.lock = os.fdopen(os.open(self.state / "lock", flags, 0o600), "r+b")
         try:
             fcntl.flock(self.lock, fcntl.LOCK_EX)
+            check_workspace_lock(self.state / "lock", self.lock.fileno())
             self.data = self.read()
             check_scratch(self.p, bind=True)
             self.pub = Publisher(

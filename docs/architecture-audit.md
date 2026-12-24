@@ -1,6 +1,6 @@
 # Component ownership in aclarai 0.2.0
 
-> **Historical audit.** The measurements and behavior below describe the 0.2.0 component split. See the [current architecture](architecture.md) for local chat imports and optional readers in 0.6.1.
+> **Historical audit.** The measurements and behavior below describe the 0.2.0 component split. See the [current architecture](architecture.md) for local chat imports and optional readers in 0.6.2.
 
 A workspace has one authoritative knowledge backend. The host chooses capabilities and owns the foreground lifecycle. It never keeps a synchronized graph or substitutes an earlier local snapshot for a current citation. The contracts define the evidence exchanged across that boundary.
 

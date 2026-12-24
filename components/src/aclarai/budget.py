@@ -8,6 +8,8 @@ import math
 import os
 import re
 import stat
+import time
+from collections import defaultdict, deque
 from collections.abc import Callable
 from contextlib import closing
 from dataclasses import dataclass, field
@@ -16,6 +18,7 @@ from typing import Any, NotRequired, TypedDict, cast
 
 from aclarai_contracts import Evidence, Inventory, Ref, Scope, to_dict
 from aclarai_obsidian import canonical
+from aclarai_reasoning import model_prompt, requires_correction
 
 from .api_policy import (
     INPUT,
@@ -26,8 +29,11 @@ from .api_policy import (
     request_settings,
     reserve_cost,
 )
+from .batches import Readings, ordered
+from .handoff import load
 from .profile import Profile, component, intact
-from .spending import Ledger, bind
+from .sizing import MAX_MODEL, Sizing, check_size
+from .spending import Ledger, UnreservedPlanChanged, bind, estimate_lock
 from .workflow import Held, fingerprint, revision, scan, token, work
 
 FIELDS = ["text", "conditions"]
@@ -72,6 +78,7 @@ class _Manifest(TypedDict):
     human_screening_required: bool
     digest: NotRequired[str]
     campaign: NotRequired[str]
+    facts_per_batch: NotRequired[int]
 
 
 _Tasks = dict[str, tuple[str, tuple[Evidence, ...], str]]
@@ -80,11 +87,12 @@ _Tasks = dict[str, tuple[str, tuple[Evidence, ...], str]]
 def _policy(plan) -> int:
     if (
         not isinstance(plan, dict)
-        or set(plan) - {"reasoning_effort"} != set(SAMPLE)
+        or set(plan) - {"reasoning_effort", "facts_per_batch"} != set(SAMPLE)
         or plan["model"] != MODEL
         or plan.get("reasoning_effort", "none") not in ("none", "low")
     ):
         raise Held("unrecognized model or policy")
+    check_size(plan.get("facts_per_batch", "auto"), MAX_MODEL)
     if not isinstance(plan["required_tag"], str) or not plan["required_tag"].strip():
         raise Held("select one explicit egress eligibility tag")
     if (
@@ -97,6 +105,12 @@ def _policy(plan) -> int:
     ):
         raise Held("use a nonnegative dollar amount with cents")
     return int(plan["ceiling_usd"].replace(".", "")) * 10_000_000
+
+
+_INSTRUCTIONS = (
+    "Use three distinct statements. Start the test with an action verb such as "
+    "Compare, Measure, Repeat or Vary. Specify the intervention and what to observe.\n"
+)
 
 
 def _keyed_prompt(records: tuple[Evidence, ...]) -> str | None:
@@ -114,23 +128,105 @@ def _keyed_prompt(records: tuple[Evidence, ...]) -> str | None:
     try:
         component("reasoning", "synthesize").synthesize(records, model=capture)
     except Captured:
-        return (
-            "Use three distinct statements. Start the test with an action verb such as "
-            "Compare, Measure, Repeat or Vary. Specify the intervention and what to observe.\n"
-            + prompts[0]
-        )
+        return _INSTRUCTIONS + prompts[0]
     except ValueError:
         return None
     return None
 
 
-def prepare(
-    inv: Inventory, plan, *, simulation: bool = False
+def _chunks(records, target):
+    """Match the pinned adapter's UTF-8 JSON budget, including ordinal indexes."""
+    if target is None:
+        yield records
+        return
+    rows = ordered(records)
+    start = 0
+    while start < len(rows):
+        end = start
+        size = 2
+        for e in rows[start : start + target]:
+            item = {"index": end - start, "text": e.text, "conditions": e.conditions}
+            size += len(json.dumps(item, ensure_ascii=False).encode()) + (
+                2 if end > start else 0
+            )
+            if size > 12000:
+                break
+            end += 1
+        if start == end:
+            return
+        yield rows[start:end]
+        start = end
+
+
+def _rotation(tasks: _Tasks) -> list[str]:
+    groups: dict[str, deque[str]] = defaultdict(deque)
+    for job, (name, _, _) in tasks.items():
+        groups[name].append(job)
+    waiting = deque(groups.values())
+    jobs = []
+    while waiting:
+        group = waiting.popleft()
+        jobs.append(group.popleft())
+        if group:
+            waiting.append(group)
+    return jobs
+
+
+def _advice(profile, policy, simulation=False) -> Sizing:
+    return Sizing(
+        profile.state,
+        MODEL,
+        effort=policy.get("reasoning_effort", "none"),
+        simulation=simulation,
+        override=policy.get("facts_per_batch"),
+    )
+
+
+def _campaign(
+    profile, inventory, policy, *, simulation=False, initialize=False
 ) -> tuple[_Manifest, _Tasks]:
-    limit = _policy(plan)
-    if type(simulation) is not bool:
-        raise Held("invalid transport")
-    options = request_settings(plan.get("reasoning_effort", "none"))
+    """Resolve once. The ledger binds the count and *every* resulting prompt."""
+    _policy(policy)
+    path = profile.state / "campaign-batch.json"
+    target = None
+    if os.path.lexists(path):
+        target = load(path)["facts_per_batch"]
+        if type(target) is not int:
+            raise Held("invalid campaign batch")
+        check_size(target, MAX_MODEL)
+    if not initialize or os.path.lexists(profile.state / "spending.sqlite"):
+        # Reopen exactly the approved split, including legacy exclusions.
+        old, tasks = prepare(
+            inventory,
+            policy,
+            simulation=simulation,
+            target=target,
+            legacy=target is None,
+        )
+        if not initialize:
+            return old, tasks
+        try:
+            bind(profile, old)
+        except UnreservedPlanChanged:
+            # The initializing bind rechecks the reservation state under
+            # the ledger transaction and rotates the campaign nonce.
+            pass
+        else:
+            return old, tasks
+    target = _advice(profile, policy, simulation).target
+    return prepare(inventory, policy, simulation=simulation, target=target)
+
+
+def _job_id(name, group, prompt, options, index, count) -> str:
+    identity: list[object] = [name, group, prompt, options]
+    if count > 1:
+        identity.extend([index, count])
+    return fingerprint(identity)
+
+
+def _tasks(
+    inv, plan, target, options, *, reviewed=None
+) -> tuple[_Tasks, dict[str, int]]:
     if inv.scope.provider != "hindsight" or not inv.complete:
         raise Held("requires verified Hindsight evidence")
     tasks: _Tasks = {}
@@ -158,12 +254,57 @@ def prepare(
         if any(SCREEN.search(getattr(e, f)) for f in FIELDS for e in records):
             exclude("possible sensitive data or embedded link")
             continue
-        prompt = _keyed_prompt(records)
-        if not prompt:
+        chunks = list(_chunks(records, target))
+        if not chunks or sum(map(len, chunks)) != len(records):
             exclude("insufficient or oversized input")
             continue
-        job = fingerprint([name, revision(records), prompt, options])
-        tasks[job] = (name, records, prompt)
+        group = revision(records)
+        if reviewed is not None:
+            # The first job binds the *whole* revision, including the tail.
+            # Reject unrelated groups before any local synthesis. Exact replay
+            # and draft verification below still require every job to match.
+            try:
+                first = _INSTRUCTIONS + model_prompt(ordered(chunks[0]))
+            except ValueError:
+                continue
+            if _job_id(name, group, first, options, 0, len(chunks)) not in reviewed:
+                continue
+        if len(chunks) > 1 and requires_correction(records):
+            exclude("insufficient or oversized input")
+            continue
+        staged: _Tasks = {}
+        for index, chunk in enumerate(chunks):
+            prompt = _keyed_prompt(chunk)
+            if not prompt:
+                exclude("insufficient or oversized input")
+                break
+            job = _job_id(name, group, prompt, options, index, len(chunks))
+            staged[job] = (name, chunk, prompt)
+        else:
+            tasks.update(staged)
+    return tasks, excluded
+
+
+def prepare(
+    inv: Inventory,
+    plan,
+    *,
+    simulation: bool = False,
+    target: int | None = None,
+    legacy: bool = False,
+) -> tuple[_Manifest, _Tasks]:
+    limit = _policy(plan)
+    if not legacy:
+        setting = plan.get("facts_per_batch", "auto")
+        if setting != "auto":
+            target = setting
+        if target is None:
+            target = MAX_MODEL
+        check_size(target, MAX_MODEL)
+    if type(simulation) is not bool:
+        raise Held("invalid transport")
+    options = request_settings(plan.get("reasoning_effort", "none"))
+    tasks, excluded = _tasks(inv, plan, target, options)
     sizes = [len(p.encode()) for _, _, p in tasks.values()]
     likely = sum(math.ceil(n / 3) + 32 for n in sizes)
     upper = sum(input_bound(job[-1]) for job in tasks.values())
@@ -173,6 +314,7 @@ def prepare(
     def usd(n: int) -> str:
         return f"{n / 1e9:.9f}"
 
+    jobs = sorted(tasks) if legacy else _rotation(tasks)
     manifest: _Manifest = {
         "scope": to_dict(inv.scope),
         "snapshot": token(inv),
@@ -182,16 +324,16 @@ def prepare(
         "model": MODEL,
         "request_settings": options,
         "transport": "simulation" if simulation else "openai",
-        "canary_reserved_usd": usd(reserve_cost(tasks[min(tasks)][-1]) if tasks else 0),
+        "canary_reserved_usd": usd(reserve_cost(tasks[jobs[0]][-1]) if tasks else 0),
         "fits_ceiling": reserved <= limit,
         "eligible_calls": count,
-        "requests": sorted(tasks),
+        "requests": jobs,
         "prompt_hashes": {
             job: fingerprint(text) for job, (_, _, text) in tasks.items()
         },
         "input_bounds": {job: input_bound(text) for job, (_, _, text) in tasks.items()},
         "inventory_holds": len(inv.holds),
-        "canary": sorted(tasks)[:1],
+        "canary": jobs[:1],
         "max_concurrency": 1,
         "max_throttle_retries": 2 if simulation else 0,
         "input_tokens_estimate": likely,
@@ -207,6 +349,8 @@ def prepare(
         "authorized_usd": "0.00",
         "human_screening_required": True,
     }
+    if target is not None:
+        manifest["facts_per_batch"] = target
     manifest["digest"] = fingerprint(manifest)
     return manifest, tasks
 
@@ -218,10 +362,12 @@ def summary(profile: Profile, reader, plan: Path) -> dict[str, object]:
     inventory = scan(reader, profile.scope)
     if token(scan(reader, profile.scope)) != token(inventory):
         raise Held("inventory changed during estimate")
-    manifest, _ = prepare(inventory, policy)
+    advice = _advice(profile, policy)
+    manifest, _ = prepare(inventory, policy, target=advice.target)
     # Allowlist. Never log the policy tag, bank, private identifiers, hashes,
     # transport details, excerpts, source-derived headings or exclusion samples.
     return {
+        "batching": advice.report(),
         "facts": sum(e.kind == "fact" for e in inventory.evidence),
         "observations": sum(e.kind == "observation" for e in inventory.evidence),
         "stock_pages": len(inventory.pages),
@@ -246,13 +392,34 @@ def estimate(
     profile: Profile, reader, plan: Path, *, simulation: bool = False
 ) -> _Manifest:
     """Never opens an API credential. Require two matching authorized inventories."""
+    with estimate_lock(profile):
+        return _estimate_locked(profile, reader, plan, simulation=simulation)
+
+
+def _estimate_locked(
+    profile: Profile, reader, plan: Path, *, simulation: bool
+) -> _Manifest:
     policy = _strict_json(plan.read_bytes())
     _policy(policy)
     inventory = scan(reader, profile.scope)
     if token(scan(reader, profile.scope)) != token(inventory):
         raise Held("inventory changed during estimate")
-    manifest, _ = prepare(inventory, policy, simulation=simulation)
-    return bind(profile, manifest, initialize=True)
+    manifest, _ = _campaign(
+        profile, inventory, policy, simulation=simulation, initialize=True
+    )
+    if "campaign" in manifest:
+        return manifest
+    bound = bind(profile, manifest, initialize=True)
+    # Never change a split hint until the ledger has accepted the estimate.
+    # A missing hint cannot authorize a dispatch against a different digest.
+    path = profile.state / "campaign-batch.json"
+    previous = canonical(load(path)) if os.path.lexists(path) else None
+    updated = canonical({"facts_per_batch": bound["facts_per_batch"]})
+    if previous != updated:
+        from aclarai_obsidian import atomic_file
+
+        atomic_file(profile.state, path, updated, previous)
+    return bound
 
 
 @dataclass(frozen=True)
@@ -420,27 +587,43 @@ def _drafts(records, name: str, result: str) -> bytes:
     return draft.encode("utf-8")
 
 
+def _collect(profile, tasks, results, manifest) -> Readings:
+    groups = defaultdict(list)
+    for job, (name, records, prompt) in tasks.items():
+        groups[name].append((job, records, prompt))
+    readings: Readings = {}
+    for name, group in groups.items():
+        if any(job not in results for job, _, _ in group):
+            continue
+        parts = []
+        for job, records, prompt in group:
+            result = results[job]
+            if manifest["prompt_hashes"][job] != fingerprint(prompt) or not intact(
+                profile.state / (job + ".draft.json"), _drafts(records, name, result)
+            ):
+                raise Held("matching campaign draft changed")
+            parts.append((len(records), result))
+        readings[name] = parts[0][1] if len(parts) == 1 else tuple(parts)
+    return readings
+
+
 def validated_readings(
     profile: Profile, inventory: Inventory, policy_path: Path
-) -> dict[str, str]:
+) -> Readings:
     """Recheck all returned readings against the current campaign and private drafts."""
-    manifest, tasks = prepare(inventory, _strict_json(policy_path.read_bytes()))
+    manifest, tasks = _campaign(
+        profile, inventory, _strict_json(policy_path.read_bytes())
+    )
     with closing(Ledger.for_run(profile, manifest)) as ledger:
         results = ledger.reviewed_results()
-    readings: dict[str, str] = {}
-    for job, (name, records, _) in tasks.items():
-        result = results[job]
-        if not intact(
-            profile.state / (job + ".draft.json"), _drafts(records, name, result)
-        ):
-            raise Held("draft changed, review locally")
-        readings[name] = result
-    return readings
+    if tasks.keys() != results.keys():
+        raise Held("incomplete campaign")
+    return _collect(profile, tasks, results, manifest)
 
 
 def matching_readings(
     profile: Profile, inventory: Inventory, manifest: _Manifest
-) -> dict[str, str]:
+) -> Readings:
     """Reuse individual, unchanged jobs from one fully reviewed campaign.
 
     The *original* manifest must still bind to its ledger. Recomputing the job
@@ -458,25 +641,22 @@ def matching_readings(
         raise Held("expected the original reviewed campaign for this scope")
     with closing(Ledger.for_run(profile, manifest.copy())) as ledger:
         reviewed = ledger.reviewed_results()
-    _, tasks = prepare(inventory, manifest["policy"])
-    readings = {}
-    for job in reviewed.keys() & tasks.keys():
-        name, records, prompt = tasks[job]
-        value = reviewed[job]
-        if manifest["prompt_hashes"][job] != fingerprint(prompt) or not intact(
-            profile.state / (job + ".draft.json"), _drafts(records, name, value)
-        ):
-            raise Held("matching campaign draft changed")
-        readings[name] = value
-    return readings
+    policy = manifest["policy"]
+    _policy(policy)
+    target = manifest.get("facts_per_batch")
+    if target is not None:
+        check_size(target, MAX_MODEL)
+    options = request_settings(cast(str, policy.get("reasoning_effort", "none")))
+    tasks, _ = _tasks(inventory, policy, target, options, reviewed=reviewed)
+    return _collect(profile, tasks, reviewed, manifest)
 
 
 def run_approved(
     profile, reader, plan, approval, key_file, stage, *, transport=None
 ) -> dict[str, int | str]:
     """Explicit future canary or bulk. No publication or private-note input here."""
-    manifest, tasks = prepare(
-        scan(reader, profile.scope), plan, simulation=transport is not None
+    manifest, tasks = _campaign(
+        profile, scan(reader, profile.scope), plan, simulation=transport is not None
     )
     if manifest["inventory_holds"]:
         raise Held("reconcile inventory holds before spending")
@@ -512,7 +692,10 @@ def run_approved(
 
         key_id: str | None = None
 
+        started: float | None = None
+
         def dispatch(text: str) -> tuple[int, object]:
+            nonlocal started
             # Also revalidate after any delay, including explicit throttle retries.
             if token(scan(reader, profile.scope)) != manifest[
                 "snapshot"
@@ -525,12 +708,14 @@ def run_approved(
             effort = plan.get("reasoning_effort", "none")
             if request_settings(effort) != manifest["request_settings"]:
                 raise Held("request policy changed")
+            started = time.monotonic()
             if transport is not None:
                 response: tuple[int, object] = transport(text)
                 return response
             return _request(text, key_file, key_id, effort)
 
         for job in jobs:
+            started = None
             name, records, prompt = tasks[job]
             if token(scan(reader, profile.scope)) != manifest["snapshot"]:
                 raise Held("scope changed; reconcile campaign")
@@ -553,22 +738,37 @@ def run_approved(
                     atomic_file(state, account, key_id, None)
                 if not intact(account, key_id.encode()):
                     raise Held("provider reference changed, reconcile campaign")
-            result = ledger.invoke(
-                job,
-                prompt,
-                dispatch,
-                state / "STOP",
-            )
-            encoded = _drafts(records, name, result)
-            # Local candidates only. Verify again before reviewed delivery.
-            from aclarai_obsidian import atomic_file
+            validated = False
+            try:
+                result = ledger.invoke(
+                    job,
+                    prompt,
+                    dispatch,
+                    state / "STOP",
+                )
+                encoded = _drafts(records, name, result)
+                # Local candidates only. Verify again before reviewed delivery.
+                from aclarai_obsidian import atomic_file
 
-            target = state / (job + ".draft.json")
-            if not os.path.lexists(target) and not ledger.canary_ready(job):
-                atomic_file(state, target, encoded.decode(), None)
-            if not intact(target, encoded):
-                raise Held("draft changed, review locally")
-            ledger.validated(job)
+                target = state / (job + ".draft.json")
+                if not os.path.lexists(target) and not ledger.canary_ready(job):
+                    atomic_file(state, target, encoded.decode(), None)
+                if not intact(target, encoded):
+                    raise Held("draft changed, review locally")
+                ledger.validated(job)
+                validated = True
+            finally:
+                if started is not None:
+                    # No timing of ledger hits, sleeps or pre-flight refusals.
+                    # Advisory data must never change billing or a stop decision.
+                    try:
+                        elapsed = time.monotonic() - started
+                        tokens = ledger.last_input_tokens if validated else 0
+                        _advice(profile, plan, transport is not None).observe(
+                            len(records), elapsed, ok=validated, input_tokens=tokens
+                        )
+                    except (OSError, ValueError, KeyError, TypeError):
+                        pass
         receipt: dict[str, int | str] = {
             "completed": len(jobs),
             "accounted_nanodollars": ledger.total(),

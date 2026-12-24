@@ -5,8 +5,8 @@
     "aclarai": {
       "repo": "aclarai",
       "path": "components",
-      "version": "0.6.1",
-      "tag": "v0.6.1",
+      "version": "0.6.2",
+      "tag": "v0.6.2",
       "module": "aclarai.cli",
       "callables": [
         "main"
@@ -29,11 +29,17 @@
     "aclarai-reasoning": {
       "repo": "aclarai-reasoning",
       "path": ".",
-      "version": "0.4.1",
-      "tag": "v0.4.1",
+      "version": "0.4.2",
+      "tag": "v0.4.2",
       "module": "aclarai_reasoning",
       "callables": [
         "synthesize",
+        "analyze_batch",
+        "finish_batches",
+        "model_prompt",
+        "requires_correction",
+        "correction_support",
+        "prior_omission_checkpoint",
         "originals",
         "observation_support",
         "compare",
@@ -63,8 +69,8 @@
     "aclarai-hindsight": {
       "repo": "aclarai-hindsight",
       "path": ".",
-      "version": "0.6.0",
-      "tag": "v0.6.0",
+      "version": "0.6.2",
+      "tag": "v0.6.2",
       "module": "aclarai_hindsight",
       "callables": [
         "HindsightProvider",
@@ -75,8 +81,8 @@
     "aclarai-hindsight-server": {
       "repo": "aclarai-hindsight",
       "path": "server",
-      "version": "0.6.0",
-      "tag": "v0.6.0",
+      "version": "0.6.2",
+      "tag": "v0.6.2",
       "module": "aclarai_hindsight_server",
       "callables": [
         "Relationships",
@@ -110,8 +116,8 @@
     "aclarai-editor": {
       "repo": "aclarai-editor",
       "path": ".",
-      "version": "0.4.1",
-      "tag": "v0.4.1",
+      "version": "0.4.2",
+      "tag": "v0.4.2",
       "module": "aclarai_editor",
       "callables": [
         "plan_edits"

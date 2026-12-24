@@ -8,19 +8,23 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-from aclarai_contracts import Answer, Evidence, Inventory, Ref, Status
+from aclarai_contracts import Answer, Evidence, Inventory, Page, Ref, Status
 from aclarai_obsidian import atomic_file, canonical, digest
 
 from . import drafts
+from .batches import Rotation, batch_status, ordered
+from .group_cache import GroupCache
 from .handoff import Handoff, independent, load
 from .lineage import JournalStore
 from .onboarding import check_installation
 from .profile import component
+from .sizing import Sizing
 from .workflow import (
     Held,
     InventoryReader,
     WorkspaceCycle,
     _Payload,
+    check_workspace_lock,
     fingerprint,
     token,
 )
@@ -38,7 +42,7 @@ def exclusive(root):
     flags = os.O_CREAT | os.O_RDWR | os.O_NONBLOCK | os.O_NOFOLLOW
     with os.fdopen(os.open(root / "lock", flags, 0o600), "r+b") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        drafts.private_file(root / "lock", 0)
+        check_workspace_lock(root / "lock", lock.fileno())
         yield
 
 
@@ -79,6 +83,11 @@ class IncrementalWorkspace(WorkspaceCycle[InventoryReader]):
         self.reason = component("reasoning", "originals", "synthesize")
         self.prepared: dict[str, str] = {}
         self.dirty = False
+        self.facts_per_batch: int | str | None = None
+        self.render_policy: str | None = None
+        self.interrupt = None
+        self.draft_cache: GroupCache | None = None
+        self.reusable: dict[str, str] = {}
         self.persisted: str | None = None
 
     def initialize(self) -> dict[str, Any]:
@@ -190,7 +199,8 @@ class IncrementalWorkspace(WorkspaceCycle[InventoryReader]):
                 live.add(record["turn"])
         active: dict[str, str] = {}
         states: dict[str, str] = {}
-        added, supports, superseded = {}, {}, set()
+        added: dict[str, dict[str, Any]] = {}
+        supports, superseded = {}, set()
         matches: Counter[str] = Counter()
         delta: Counter[str] = Counter()
         previous_support = d["supports"]
@@ -228,14 +238,38 @@ class IncrementalWorkspace(WorkspaceCycle[InventoryReader]):
             old = history.get(rid)
             # A formerly pending copy may now have a completed alternate.
             # Reclassify it before allowing another render after a restart.
-            if old and (old["state"] != "pending" or "intent" in old):
+            retry_output = (
+                self.mode == "drafts"
+                and old
+                and old["state"] == "hold"
+                and old.get("hold_reason")
+                in ("output_too_large", "parent_output_too_large")
+                and old.get("render_policy") != self.render_policy
+                and not blocked
+                and "intent" not in old
+            )
+            if (
+                old
+                and not retry_output
+                and (old["state"] != "pending" or "intent" in old)
+            ):
                 row = old.copy()
                 if row["state"] == "historical" and moved and not blocked:
                     row["state"] = "pending"
                     delta["changed"] += 1
             else:
+                previous_rows, equivalent = by_key[key], aliases[proof.equivalent]
+                if retry_output:
+                    # Ignore only this failed rendering. Keep other denials,
+                    # completed alternates, ambiguous copies and frozen work.
+                    previous_rows = [r for r in previous_rows if r is not old]
+                    equivalent = {
+                        "staged" if "intent" in r else r["state"]
+                        for r in history.values()
+                        if r is not old and r["equivalent"] == proof.equivalent
+                    }
                 decision = replacement(
-                    proof, by_key[key], aliases[proof.equivalent], confirmed, live
+                    proof, previous_rows, equivalent, confirmed, live
                 )
                 if proof.historical_id in self.p.jobs:
                     decision = "frozen"
@@ -266,7 +300,7 @@ class IncrementalWorkspace(WorkspaceCycle[InventoryReader]):
                     "ambiguous": proof.ambiguous,
                 }
             if blocked and row["state"] in ("pending", "staged"):
-                row["state"] = "hold"
+                self._parent_hold(row, [added[active[p]] for p in parents])
             if row["state"] != "hold":
                 confirmed.update(proof.copies)
             if row["state"] in ("pending", "staged", "frozen"):
@@ -293,6 +327,18 @@ class IncrementalWorkspace(WorkspaceCycle[InventoryReader]):
         d.update(active=active, supports=supports, confirmed=sorted(confirmed))
         return {k: v[1] for k, v in actions.items()}
 
+    def _parent_hold(self, row, parents) -> None:
+        blockers = [p for p in parents if p["state"] in ("hold", "historical")]
+        if (
+            row["state"] == "pending"
+            and blockers
+            and all(p.get("hold_reason") == "output_too_large" for p in blockers)
+        ):
+            row.update(
+                hold_reason="parent_output_too_large", render_policy=self.render_policy
+            )
+        row["state"] = "hold"
+
     def _inspect(self) -> str:
         active = self._active()
         lines = [drafts.HEADING]
@@ -302,7 +348,7 @@ class IncrementalWorkspace(WorkspaceCycle[InventoryReader]):
             if row["state"] in ("pending", "staged") and any(
                 active[p]["state"] in ("hold", "historical") for p in row["parents"]
             ):
-                row["state"] = "hold"
+                self._parent_hold(row, [active[p] for p in row["parents"]])
             if row["state"] != "staged":
                 continue
             try:
@@ -330,7 +376,19 @@ class IncrementalWorkspace(WorkspaceCycle[InventoryReader]):
             self.data["attempt_metrics"] = provider.metrics
             self._commit()
             raise Held("empty screened selection")
+        if self.mode == "drafts":
+            self.sizing = Sizing(self.state, override=self.facts_per_batch)
+            self.render_policy = fingerprint(
+                [DRAFT_RENDERER, self.sizing.override, drafts.MAX_OUTPUT]
+            )
         run.tasks = self._classify(provider, run.tasks)
+        if self.mode == "drafts":
+            for key, row in self._active().items():
+                if row["state"] == "pending" and "intent" not in row:
+                    try:
+                        drafts.check_minimum_size(run.tasks[key])
+                    except drafts.OutputTooLarge as exc:
+                        self._hold(key, exc)
         self._inspect()
         active = self._active()
         run.queue = sorted(
@@ -346,6 +404,42 @@ class IncrementalWorkspace(WorkspaceCycle[InventoryReader]):
             direct_facts=len(provider.units),
         )
         self.dirty = True
+
+    def _rotation(self, run) -> Rotation | None:
+        if self.mode == "track":
+            return None
+        # A dependency can change while the exact cited evidence is stable.
+        # Plan from the new selection, then consult the private receipts. Read
+        # and validate the pinned bytes only after the new parents are ready.
+        root = self.state / "updates"
+        if self.draft_cache is None and os.path.lexists(root / "groups.json"):
+            drafts.directory(root)
+            self.draft_cache = GroupCache(root)
+        self.reusable.clear()
+        skip = set()
+        recover = set()
+        for key in run.queue:
+            row = self._row(key)
+            if "intent" in row:
+                recover.add(key)
+            elif row["state"] == "staged":
+                skip.add(key)
+            elif self.draft_cache is not None:
+                pin = self.draft_cache.key(key, run.tasks[key])
+                if pin in self.draft_cache.pins:
+                    self.reusable[key] = pin
+                    skip.add(key)
+        return Rotation(
+            self.state,
+            run,
+            sizing=self.sizing,
+            screened=True,
+            interrupt=self.interrupt,
+            skip=skip,
+            recover=recover,
+            # Include any parent revisions in the screened identity.
+            versions={k: self._row(k)["rev"] for k in run.queue},
+        )
 
     def _expired(self, run) -> bool:
         return self.mode == "track" or time.monotonic() - run.started >= self.seconds
@@ -381,19 +475,59 @@ class IncrementalWorkspace(WorkspaceCycle[InventoryReader]):
             row["renderer"] = DRAFT_RENDERER
             self._commit()
 
+        pages = _run.rotation.finished
+        multipart = _run.rotation.revisions[key] in _run.rotation.parts
+        if key in self.reusable and self.draft_cache is not None:
+            pages = self.draft_cache.read(self.reusable[key])
+            refs = tuple(e.ref for e in ordered(payload))
+            if any(p.citations != refs or p.origin != "derived" for p in pages):
+                raise Held("mismatched cached draft citations")
+            # The cache binds this exact evidence to a completed render.
+            multipart = True
+
+        def render(_key, _rows) -> tuple[Page, ...]:
+            if not pages:
+                raise Held("incomplete synthesis")
+            return self.link_pages(pages)
+
+        def retain():
+            # Never pin a render that failed the complete Markdown size check.
+            cache = self.draft_cache
+            if multipart and cache is None:
+                # Retain the completed analysis for a future sync, even
+                # before this handoff has an approved destination.
+                root = self.state / "updates"
+                drafts.directory(root, create=True)
+                cache = GroupCache(root)
+            if cache is not None and key not in self.reusable:
+                cache_key = cache.key(key, payload)
+                if cache_key not in cache.pins:
+                    cache.save(cache_key, pages)
+                if cache.read(cache_key) != pages:
+                    raise Held("conflicting completed batch")
+
         self.prepared[key] = drafts.stage(
             self.state,
             self.scope,
             key,
             row["rev"],
             payload,
-            self.references,
+            render,
+            multipart=multipart,
             expected=row.get("intent"),
             pin=pin,
+            retain=retain,
         )
 
-    def _hold(self, key, _exc):
-        self._row(key)["state"] = "hold"
+    def _hold(self, key, exc):
+        row = self._row(key)
+        row["state"] = "hold"
+        if isinstance(exc, drafts.OutputTooLarge):
+            row.update(
+                hold_reason="output_too_large",
+                render_policy=self.render_policy,
+                output_bytes=exc.size,
+            )
         self.dirty = True
 
     def _finish(self, run, provider) -> dict[str, Any]:
@@ -495,6 +629,13 @@ class IncrementalWorkspace(WorkspaceCycle[InventoryReader]):
                 )
             ),
             "held": states["hold"],
+            "output_too_large": sum(
+                row.get("hold_reason") == "output_too_large" for row in rows.values()
+            ),
+            "output_limit_bytes": drafts.MAX_OUTPUT,
+            "largest_rejected_bytes": max(
+                (row.get("output_bytes", 0) for row in rows.values()), default=0
+            ),
             "staged": states["staged"],
             "pages": sum(r["pages"] for r in rows.values() if r["state"] == "staged"),
             "listed": 0 if suspended else states["staged"],
@@ -592,11 +733,15 @@ def execute(args) -> dict[str, object]:
                 ):
                     raise Held("invalid limits or profile")
                 space = IncrementalWorkspace(p, args.mode, args.seconds)
+                space.facts_per_batch = getattr(args, "facts_per_batch", None)
                 if args.initialize:
                     return space.initialize()
                 space.data = space.read()
                 if args.status or space.stop.exists():
-                    return space.status()
+                    return {
+                        **space.status(),
+                        "batching": batch_status(state, space.facts_per_batch),
+                    }
                 return space.cycle(screened_reader(space), args.batch)
             except Exception:
                 if args.mode:

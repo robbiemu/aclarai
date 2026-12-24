@@ -81,6 +81,8 @@ def consume(session: Session, queue: Inbox, emit) -> dict[str, object]:
     while _running(session):
         through, pending = queue.snapshot()
         started = monotonic()
+        # At the next turn boundary let a newly arrived source join the rotation.
+        session.args.incoming = queue.wake.is_set
         result = step(session.args, session.path, session.state, session.binding)
         phase = result["phase"]
         if phase in ("current", "partial") and result.get("enabled"):

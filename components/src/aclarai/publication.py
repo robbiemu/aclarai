@@ -23,6 +23,7 @@ from aclarai_obsidian import (
     render,
 )
 
+from .batches import Readings, assisted_pages
 from .profile import Profile, intact, private_directory, within
 from .workflow import Held, Workspace, check_scratch, revision, scan, token, work
 
@@ -151,7 +152,7 @@ def _older_graph_header(page: Page, data: bytes) -> bytes:
 
 
 def _pages(
-    space: Workspace, inventory, readings: dict[str, str], *, tasks=None, scratch=False
+    space: Workspace, inventory, readings: Readings, *, tasks=None, scratch=False
 ) -> tuple[dict[str, bytes], dict[str, int]]:
     private = space.data.get("private_references", False)
     root = space.state if private else space.p.vault
@@ -179,8 +180,18 @@ def _pages(
         if entry["revision"] != revision(payload):
             raise Held("stale output revision")
         local = space.references(key, payload, resolve_links=False)
+        # A prior private group can contain a source-wide omission warning.
+        # Verify those bytes against both the receipt and the file, but build
+        # the current collection only from the new population-aware reading.
+        checkpoint = space.link_pages(local)
+        if not isinstance(payload, Page):
+            name, data = render(space.p.scope, checkpoint[0])
+            if entry["files"].get(name[:-3]) != digest(data.decode()):
+                prior = space.reason.prior_omission_checkpoint(payload, group_id=key)
+                if prior:
+                    checkpoint = space.link_pages(prior)
         hashes = {}
-        for page in space.link_pages(local):
+        for page in checkpoint:
             name, data = render(space.p.scope, page)
             # A provider rename leaves the inventory fingerprint and stored
             # display title alone. Check the exact bytes of that version.
@@ -202,16 +213,11 @@ def _pages(
             expected.add(name)
             if not intact(source / name, data):
                 raise Held("local generated page changed")
-        if hashes != entry["files"] or len(hashes) != len(local):
+        if hashes != entry["files"] or len(hashes) != len(checkpoint):
             raise Held("changed checkpoint or duplicate page")
         selected = local
         if key in readings:
-            selected = space.references(
-                key,
-                payload,
-                model=lambda _, value=readings[key]: value,
-                resolve_links=False,
-            )
+            selected = assisted_pages(space, key, payload, local, readings[key])
             if [(p.id, p.kind, p.citations, p.tags) for p in selected] != [
                 (p.id, p.kind, p.citations, p.tags) for p in local
             ]:
